@@ -152,7 +152,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-humble-tf2-ros ros-humble-teleop-twist-keyboard \
       ros-humble-joy ros-humble-teleop-twist-joy \
       ros-humble-rosbridge-suite \
-    && rm -rf /var/lib/apt/lists/*
+      ros-humble-rmw-zenoh-cpp ros-humble-rmw-cyclonedds-cpp \
+     && rm -rf /var/lib/apt/lists/*
 RUN apt-get update \
     && (apt-get install -y --no-install-recommends ros-humble-orbbec-camera \
         || echo "orbbec из apt недоступен, используем версию из install-дерева") \

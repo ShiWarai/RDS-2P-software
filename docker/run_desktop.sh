@@ -26,6 +26,19 @@ if [ -n "$DDS_PROFILES_FILE" ]; then
   fi
 fi
 
+# Zenoh (вместе с RMW_IMPLEMENTATION=rmw_zenoh_cpp): client-конфиг с endpoints
+# роутера и auth (mode client + connect + transport.auth). Монтируется в контейнер
+# и задаётся через ZENOH_CONFIG — rmw_zenoh подхватывает его при старте.
+ZENOH_CONFIG_FILE="${ZENOH_CONFIG_FILE:-}"
+if [ -n "$ZENOH_CONFIG_FILE" ]; then
+  if [ -f "$ZENOH_CONFIG_FILE" ]; then
+    ARGS+=(-v "$ZENOH_CONFIG_FILE:/opt/rds2p/zenoh_client.json5:ro"
+           -e "ZENOH_CONFIG=/opt/rds2p/zenoh_client.json5")
+  else
+    echo "⚠️  ZENOH_CONFIG_FILE=$ZENOH_CONFIG_FILE не найден — zenoh-конфиг не подключён." >&2
+  fi
+fi
+
 if [ -n "${DISPLAY:-}" ]; then
   ARGS+=(-e "DISPLAY=$DISPLAY")
   if [ -d /tmp/.X11-unix ]; then

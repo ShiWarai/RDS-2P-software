@@ -105,7 +105,14 @@ docker/run_desktop.sh      # окно MuJoCo через WSLg (DISPLAY/Wayland м
 - Нет окна / X-ошибка: проверить `echo $DISPLAY` в WSL (WSLg даёт `:0`), на хосте Windows `xhost +local:` не нужен в WSLg по умолчанию; для Wayland — `WAYLAND_DISPLAY=wayland-0`.
 - `libsoxr.so.0 not found` при импорте playground — в образе должен стоять `libsoxr0` (пересобрать).
 - ROS-CLI на хосте не обязателен: `docker exec -it <ctn> bash` даёт готовый окруженный shell (entrypoint source'ит `/opt/ros/humble` и `/opt/rds2p/install`).
-- DDS: контейнер в `--network host`. Run-скрипты по умолчанию используют штатные дефолты ROS 2 (domain 0, rmw по умолчанию образа — в образах стоит Fast DDS; discovery по Wi-Fi между стендами проверен). Если в окружении хоста заданы `ROS_DOMAIN_ID`/`RMW_IMPLEMENTATION`, они пробрасываются в контейнер. Сетевой xml-профиль: `DDS_PROFILES_FILE=/path/to.xml ./docker/run_robot.sh` — монтируется в контейнер и подключается к активному rmw: `FASTRTPS_DEFAULT_PROFILES_FILE` для fastdds-`<profiles>` (пример: `learning/export_inference/configs/fastdds_network.xml`) или `CYCLONEDDS_URI=file://` для cyclone-`<CycloneDDS>` (пример: `configs/cyclonedds_network.xml`).
+- DDS/RMW: контейнер в `--network host`. В runtime обоих образов стоят три rmw: **Fast DDS (по умолчанию)**, **CycloneDDS** (`ros-humble-rmw-cyclonedds-cpp`) и **Zenoh** (`ros-humble-rmw-zenoh-cpp`, Zenoh 1.x — совместим с роутером `eclipse/zenoh:1.x`). Переключение в рантайме без пересборки: `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp|rmw_zenoh_cpp` (пробрасывается run-скриптами из env хоста, как и `ROS_DOMAIN_ID`). Сетевой xml-профиль DDS: `DDS_PROFILES_FILE=/path/to.xml ./docker/run_robot.sh` — монтируется в контейнер и подключается к активному rmw: `FASTRTPS_DEFAULT_PROFILES_FILE` для fastdds-`<profiles>` (пример: `learning/export_inference/configs/fastdds_network.xml`) или `CYCLONEDDS_URI=file://` для cyclone-`<CycloneDDS>` (пример: `configs/cyclonedds_network.xml`). Zenoh-конфиг (client: `mode`, `connect.endpoints` до роутера, `transport.auth`): `ZENOH_CONFIG_FILE=/path/client.json5 RMW_IMPLEMENTATION=rmw_zenoh_cpp ./docker/run_desktop.sh` — файл монтируется в `/opt/rds2p/zenoh_client.json5` и задаётся через `ZENOH_CONFIG`. Пример (шина WolfpackCloud, роутер `zenoh-router-robot`):
+
+  ```bash
+  ZENOH_CONFIG_FILE=client.json5 \
+  RMW_IMPLEMENTATION=rmw_zenoh_cpp \
+  LAUNCH_OVERRIDE="ros2 launch rds_2p_inference virtual_twin_desktop.launch.py" \
+  docker/run_desktop.sh
+  ```
 
 ## Robot (arm64)
 

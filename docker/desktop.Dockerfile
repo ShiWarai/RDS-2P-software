@@ -93,7 +93,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-humble-joint-state-publisher \
       ros-humble-cv-bridge ros-humble-image-transport \
       ros-humble-tf2-ros ros-humble-teleop-twist-keyboard \
-    && rm -rf /var/lib/apt/lists/*
+      ros-humble-rmw-zenoh-cpp ros-humble-rmw-cyclonedds-cpp \
+     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /opt/rds2p/install /opt/rds2p/install
 COPY --from=builder /opt/rds2p/ros-ws/deps/mujoco_playground /opt/rds2p/deps/mujoco_playground
