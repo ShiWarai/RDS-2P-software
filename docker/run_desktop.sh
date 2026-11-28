@@ -26,16 +26,52 @@ if [ -n "$DDS_PROFILES_FILE" ]; then
   fi
 fi
 
-# Zenoh (вместе с RMW_IMPLEMENTATION=rmw_zenoh_cpp): client-конфиг с endpoints
-# роутера и auth (mode client + connect + transport.auth). Монтируется в контейнер
-# и задаётся через ZENOH_CONFIG — rmw_zenoh подхватывает его при старте.
-ZENOH_CONFIG_FILE="${ZENOH_CONFIG_FILE:-}"
-if [ -n "$ZENOH_CONFIG_FILE" ]; then
+# Zenoh (в паре с RMW_IMPLEMENTATION=rmw_zenoh_cpp). Проверенный end-to-end путь —
+# inline ZENOH_CONFIG_OVERRIDE: на rmw_zenoh 0.1.11 (zenoh-cpp-vendor 0.1.11) сессия
+# через файл ZENOH_CONFIG не поднималась ("Unable to connect to a Zenoh router").
+#   ZENOH_CONFIG_OVERRIDE='mode="client";connect/endpoints=["tcp/…:7447"];…'
+#     — пробрасывается как есть (для pod'ов: значение из секрета);
+#   ZENOH_CONFIG_FILE=client.json5 — строгий JSON (пример: docker/zenoh/client.json5.example):
+#     монтируется в контейнер (ZENOH_CONFIG) и из него генерируется inline-override.
+if [ -n "${ZENOH_CONFIG_OVERRIDE:-}" ]; then
+  ARGS+=(-e "ZENOH_CONFIG_OVERRIDE=${ZENOH_CONFIG_OVERRIDE}")
+elif [ -n "${ZENOH_CONFIG_FILE:-}" ]; then
   if [ -f "$ZENOH_CONFIG_FILE" ]; then
+    ZENOH_OVERRIDE="$(python3 - "$ZENOH_CONFIG_FILE" 2>/dev/null <<'PY'
+import json, sys
+
+def flat(prefix, d, out):
+    for k, v in d.items():
+        key = f"{prefix}/{k}" if prefix else k
+        if isinstance(v, dict):
+            flat(key, v, out)
+        else:
+            out.append(f"{key}={json.dumps(v, ensure_ascii=False)}")
+
+out = []
+flat("", json.load(open(sys.argv[1])), out)
+print(";".join(out))
+PY
+)" || ZENOH_OVERRIDE=""
     ARGS+=(-v "$ZENOH_CONFIG_FILE:/opt/rds2p/zenoh_client.json5:ro"
            -e "ZENOH_CONFIG=/opt/rds2p/zenoh_client.json5")
+    if [ -n "$ZENOH_OVERRIDE" ]; then
+      ARGS+=(-e "ZENOH_CONFIG_OVERRIDE=$ZENOH_OVERRIDE")
+    else
+      echo "⚠️  ZENOH_CONFIG_FILE=$ZENOH_CONFIG_FILE не распарсился как строгий JSON —" >&2
+      echo "    смонтирован только ZENOH_CONFIG; задай ZENOH_CONFIG_OVERRIDE явно." >&2
+    fi
   else
     echo "⚠️  ZENOH_CONFIG_FILE=$ZENOH_CONFIG_FILE не найден — zenoh-конфиг не подключён." >&2
+  fi
+fi
+# Cert'ы для внешнего tls-варианта (transport/link/tls/* в конфиге указывают пути
+# /opt/rds2p/tls/...): каталог с ca.crt, tls.crt, tls.key монтируется read-only.
+if [ -n "${ZENOH_TLS_DIR:-}" ]; then
+  if [ -d "$ZENOH_TLS_DIR" ]; then
+    ARGS+=(-v "$ZENOH_TLS_DIR:/opt/rds2p/tls:ro")
+  else
+    echo "⚠️  ZENOH_TLS_DIR=$ZENOH_TLS_DIR не найден — cert'ы не примонтированы." >&2
   fi
 fi
 

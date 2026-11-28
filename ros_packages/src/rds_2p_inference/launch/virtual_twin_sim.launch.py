@@ -16,13 +16,21 @@ Launch файл для запуска виртуального двойника 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, ExecuteProcess
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from ament_index_python.packages import get_package_share_directory
 from pathlib import Path
 import os
+
+
+def _pkg_present(name: str) -> PythonExpression:
+    # desktop-образ не собирает mtf02p_ros/rds_2p_face — include'ы пропускаются,
+    # чтобы sim-launch работал и в twin-сценарии без железа.
+    return PythonExpression([
+        "any(__import__('os').path.isdir(p + '/share/" + name + "') for p in "
+        "__import__('os').environ.get('AMENT_PREFIX_PATH', '').split(':'))"])
 
 
 def generate_launch_description():
@@ -154,7 +162,8 @@ def generate_launch_description():
         ]),
         launch_arguments={
             'log_level': LaunchConfiguration('mtf02p_log_level'),
-        }.items()
+        }.items(),
+        condition=IfCondition(_pkg_present('mtf02p_ros'))
     )
     
     # Запуск MuJoCo симуляции в headless режиме
@@ -198,7 +207,8 @@ def generate_launch_description():
         ]),
         launch_arguments={
             'log_level': LaunchConfiguration('face_log_level'),
-        }.items()
+        }.items(),
+        condition=IfCondition(_pkg_present('rds_2p_face'))
     )
     
     # Запуск dance action server
