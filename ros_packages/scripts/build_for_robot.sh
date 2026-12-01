@@ -344,12 +344,14 @@ fi
 
 # Vendor для rkllm_ros: RKLLM/RKNN runtime (.so + заголовки). Качаем с GitHub
 # airockchip/rknn-llm; fallback — локальный клон (~/rknn-llm, override: RKLLM_SRC).
-# Ref закреплён на теге (override: RKLLM_REF): в main API rkllm_init() уже изменено
-# (RKLLMCallback*, без img_start), а rkllm_node.cpp написан под SDK 1.2.3.
+# Ref закреплён на release-v1.3.1 (override: RKLLM_REF): rkllm_node.cpp написан под SDK 1.3.1
+# (RKLLMCallback*, вложенные multimodal_input.image.*, max_new_tokens в RKLLMInferParam —
+# добавлено в 1.3.0; на 1.2.3 пакет не компилируется). Не поднимать ref без
+# переписывания rkllm_node.cpp под новый API.
 # CMakeLists rkllm_ros фаталит без этих файлов, поэтому в native режиме отсутствующие
 # файлы = ошибка сборки, в docker-prepare — предупреждение (NPU=0 всё равно скипает пакет).
 RKLLM_VENDOR_DIR="src/rkllm_ros/vendor"
-RKLLM_REF="${RKLLM_REF:-release-v1.2.3}"
+RKLLM_REF="${RKLLM_REF:-release-v1.3.1}"
 RKLLM_RAW="https://raw.githubusercontent.com/airockchip/rknn-llm/$RKLLM_REF"
 RKLLM_LOCAL_CLONE="${RKLLM_SRC:-$HOME/rknn-llm}"
 _rkllm_sz() { stat -c%s "$1" 2>/dev/null || echo 0; }
