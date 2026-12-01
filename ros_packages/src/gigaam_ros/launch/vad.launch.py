@@ -7,10 +7,11 @@
   ros2 launch gigaam_ros vad.launch.py backend:=npu vad_rknn_path:=/path/silero_vad.rknn
   ros2 launch gigaam_ros gigaam.launch.py audio_topic:=/audio/vad
 
-backend=cpu (по умолчанию) — Silero VAD v4 через sherpa-onnx, модель по умолчанию
-share/gigaam_ros/models/silero_vad.onnx. backend=npu — Silero VAD .rknn по NPU
-(экспериментально, требует vad_rknn_path).
+backend=cpu (по умолчанию) — Silero VAD v4 через sherpa-onnx, модель из
+ROS_VAD_MODEL_PATH. backend=npu — Silero VAD .rknn по NPU (ROS_VAD_RKNN_PATH).
 """
+
+import os
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
@@ -27,10 +28,14 @@ def generate_launch_description():
                               description='Выход: AudioStamped только с речью'),
         DeclareLaunchArgument('backend', default_value='cpu',
                               description='VAD backend: cpu (sherpa-onnx) или npu (rknn)'),
-        DeclareLaunchArgument('vad_model_path', default_value='',
-                              description='cpu: путь к silero_vad.onnx (пусто — share/models)'),
-        DeclareLaunchArgument('vad_rknn_path', default_value='',
-                              description='npu: путь к silero_vad.rknn'),
+        DeclareLaunchArgument(
+            'vad_model_path',
+            default_value=os.environ.get('ROS_VAD_MODEL_PATH', ''),
+            description='cpu: путь к silero_vad.onnx (ROS_VAD_MODEL_PATH)'),
+        DeclareLaunchArgument(
+            'vad_rknn_path',
+            default_value=os.environ.get('ROS_VAD_RKNN_PATH', ''),
+            description='npu: путь к silero_vad.rknn'),
         DeclareLaunchArgument('rknn_lib', default_value='',
                               description='npu: путь к librknnrt.so'),
         DeclareLaunchArgument('threshold', default_value='0.35',

@@ -22,9 +22,8 @@ ROS 2 (Humble): **RKNN vision encoder** + **RKLLM**, один унифициро
 2. **Терминал A** — поднять модель:
 
    ```bash
-   ros2 launch rkllm_ros rkllm.launch.py \
-     encoder_model_path:=/home/orangepi/models/qwen3.5-2b-rkllm-rk3588/qwen3.5-2b_vision_rk3588.rknn \
-     llm_model_path:=/home/orangepi/models/qwen3.5-2b-rkllm-rk3588/qwen3.5-2b_w8a8_rk3588.rkllm
+   set -a; source .env; set +a   # из ros_packages; из корня — source ros_packages/.env
+   ros2 launch rkllm_ros rkllm.launch.py
    ```
 
 3. **Терминал B** — полный набор команд в разделе **Примеры вызова** ниже (`scripts/`).
@@ -95,12 +94,11 @@ colcon build --packages-select rkllm_ros --symlink-install
 ## Запуск
 
 ```bash
-ros2 launch rkllm_ros rkllm.launch.py \
-  encoder_model_path:=/home/orangepi/models/qwen3.5-2b-rkllm-rk3588/qwen3.5-2b_vision_rk3588.rknn \
-  llm_model_path:=/home/orangepi/models/qwen3.5-2b-rkllm-rk3588/qwen3.5-2b_w8a8_rk3588.rkllm
+set -a; source ros_packages/.env; set +a   # из корня; из ros_packages — source .env
+ros2 launch rkllm_ros rkllm.launch.py
 ```
 
-Пример использует **Qwen3.5-2B** (HF [`t-firefly/qwen3.5-2b-rkllm-rk3588`](https://huggingface.co/t-firefly/qwen3.5-2b-rkllm-rk3588), файлы в `~/models/qwen3.5-2b-rkllm-rk3588/`); модель, как и Qwen3-VL, несёт встроенный шаблон — **`apply_chat_template`** держите `false`.
+Пути берутся из `ROS_LLM_ENCODER_PATH` / `ROS_LLM_RKLLM_PATH` (см. `.env`). Пример использует **Qwen3.5-2B** (HF [`t-firefly/qwen3.5-2b-rkllm-rk3588`](https://huggingface.co/t-firefly/qwen3.5-2b-rkllm-rk3588)); модель, как и Qwen3-VL, несёт встроенный шаблон — **`apply_chat_template`** держите `false`.
 
 Сэмплинг (**`top_k`**, **`top_p`**, **`temperature`**, **`repeat_penalty`**) и **`persist_session_kv`** уже имеют дефолты как выше; при необходимости переопределяйте в команде. Пример с ручным system и шаблоном:
 

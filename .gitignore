@@ -55,6 +55,8 @@ experiments/variants/*
 # Env
 .venv
 .vscode
+# локальный конфиг путей (шаблон — .env.example)
+.env
 
 # Playwright/MCP: скриншоты и прочие артефакты UI-тестов
 .playwright-mcp

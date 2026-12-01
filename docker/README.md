@@ -136,23 +136,26 @@ LAUNCH_OVERRIDE="ros2 launch rds_2p panda_desktop.launch.py" docker/run_desktop.
 3. Vendor RK: положить в `ros_packages/src/rkllm_ros/vendor/`
    `lib/librkllmrt.so`, `lib/librknnrt.so`, `include/rkllm.h`, `include/rknn_api.h`
    (см. `ros_packages/src/rkllm_ros/vendor/README.md`). Без них образ соберётся **без rkllm_ros** (LLM-экшенов не будет), сборка не упадёт.
-4. Модели (не в git) — в каталог, который смонтируется в `/models`:
+4. Модели (не в git) — в `ROS_MODELS_PATH` из локального `ros_packages/.env`:
    `.rkllm`/`.rknn` для rkllm, onnx-политика уже в образе (`rds_2p_inference`).
+   Перед запуском: `cp ros_packages/.env.example ros_packages/.env` и укажите `ROS_MODELS_PATH`; `ros_packages/.env` в git не входит.
 
 ### Сборка
 ```bash
 docker/build_robot.sh
 ```
-Скрипт: проверяет aarch64 и docker; предупреждает о неполном vendor; докачивает отсутствующие клоны (FTServoLibrary, mpu6500, OrbbecSDK_ROS2, audio_common, vosk_ros + модель Vosk); затем `docker build`. `ros-humble-orbbec-camera` ставится из apt, если доступен для arm64; если нет — илиbbec-нода добирается сборкой из исходников (с предупреждением при неудаче), сообщения — всегда из workspace-клона.
+Скрипт: проверяет aarch64 и docker; предупреждает о неполном vendor; докачивает отсутствующие клоны (FTServoLibrary, mpu6500, OrbbecSDK_ROS2, audio_common, vosk_ros); затем `docker build`. Модели STT/TTS в образ не входят — они монтируются из `ROS_MODELS_PATH` (см. `.env`). `ros-humble-orbbec-camera` ставится из apt, если доступен для arm64; если нет — илиbbec-нода добирается сборкой из исходников (с предупреждением при неудаче), сообщения — всегда из workspace-клона.
 
 ### Запуск
 ```bash
-MODELS_DIR=$HOME/RDS-2P-models docker/run_robot.sh
-# rkllm (имена файлов внутри MODELS_DIR):
-RKLLM_MODEL=qwen3-vl.rkllm RKNN_ENCODER_MODEL=encoder.rknn \
-LAUNCH_OVERRIDE="ros2 launch rkllm_ros rkllm.launch.py llm_model_path:=/models/qwen3-vl.rkllm encoder_model_path:=/models/encoder.rknn" \
+# по умолчанию: ros_packages/.env, модели из ROS_MODELS_PATH
 docker/run_robot.sh
+
+# другой каталог моделей / другой .env
+MODELS_DIR=/path/to/models docker/run_robot.sh
+MODELS_ENV_FILE=/path/to/.env docker/run_robot.sh
 ```
+`docker/run_robot.sh` сам source'ит `ros_packages/.env`, монтирует модели в `/models`, а файл — в `/opt/rds2p/models.env`; entrypoint выставляет `ROS_MODELS_PATH=/models`. Старые `RKLLM_MODEL`/`RKNN_ENCODER_MODEL` для разовых запусков остаются.
 `--privileged --network host --shm-size=4g --group-add audio` — сознательно (разработка): разом открывает `ttyS7`, SocketCAN, NPU (`/dev/rga`, `/dev/dri`, `/dev/mpp_service`), SPI/GPIO дисплея, `/dev/snd`, USB-камеры. Точечные `--device/--cap-add` — закомментированный блок в `run_robot.sh` для будущего харденинга.
 
 ### Чек-лист железа в контейнере

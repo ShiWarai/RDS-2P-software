@@ -43,7 +43,7 @@ class SystemOneNative(Node):
         super().__init__('system_one')
 
         self.declare_parameter(
-            'model_root', '/home/orangepi/models/kev-0.8b-rubot-rknn')
+            'model_root', os.environ.get('ROS_OSM_MODEL_PATH', ''))
         self.declare_parameter('model_file', '')
         self.declare_parameter(
             'rkllm_lib', '/opt/npu/librkllmrt-1.3.1.so')
@@ -59,6 +59,8 @@ class SystemOneNative(Node):
         self._model = self._string_param('model') or 'kev-0.8b'
         self._max_context = int(self.get_parameter('max_context').value)
 
+        if not root:
+            raise RuntimeError('ROS_OSM_MODEL_PATH не задан — заполните .env')
         if not os.path.isdir(root):
             raise RuntimeError(f'нет каталога модели: {root}')
         if not os.path.isfile(rkllm_lib):

@@ -7,13 +7,12 @@
   ros2 launch gigaam_ros vad.launch.py
   ros2 launch gigaam_ros gigaam.launch.py audio_topic:=/audio/vad
 
-Модель по умолчанию берётся из share/gigaam_ros/models (параметр ``model_path``
-переопределяет — каталог с ``.rknn`` + ``multilingual_vocab.txt`` или путь к ``.rknn``).
+Модель берётся из ``ROS_GIGAAM_MODEL_PATH`` (общий `.env`; каталог с ``.rknn``
++ ``multilingual_vocab.txt`` или путь к ``.rknn``).
 """
 
 import os
 
-from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
@@ -22,8 +21,9 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
-    pkg_share_dir = get_package_share_directory('gigaam_ros')
-    default_model_path = os.path.join(pkg_share_dir, 'models')
+    default_model_path = os.environ.get('ROS_GIGAAM_MODEL_PATH', '').strip()
+    if not default_model_path:
+        raise RuntimeError('ROS_GIGAAM_MODEL_PATH не задан — заполните .env')
 
     return LaunchDescription([
         DeclareLaunchArgument(

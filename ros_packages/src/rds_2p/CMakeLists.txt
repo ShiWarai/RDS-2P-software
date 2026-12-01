@@ -187,4 +187,13 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/meshes/dae")
     DESTINATION share/${PROJECT_NAME}
   )
 endif()
+
+# Общий .env с путями к моделям: ~/.bashrc находит его через ros2 pkg prefix,
+# без аппаратно-зависимых путей в shell-конфиге.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../.env")
+  install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../.env"
+    DESTINATION share/${PROJECT_NAME}
+    RENAME models.env
+  )
+endif()
 ament_package()

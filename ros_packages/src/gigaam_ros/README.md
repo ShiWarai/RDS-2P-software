@@ -40,15 +40,20 @@ source install/setup.bash
 ```
 
 ## Модели (не в репозитории)
+
+Пути задаются в общем `.env` (`ROS_GIGAAM_MODEL_PATH`, `ROS_VAD_MODEL_PATH`).
+
 ```bash
-cd src/gigaam_ros/models
-wget -O gigaam-ctc-large-int8-seq500.rknn \
+set -a; source ros_packages/.env; set +a
+mkdir -p "$ROS_GIGAAM_MODEL_PATH"
+wget -O "$ROS_GIGAAM_MODEL_PATH/gigaam-ctc-large-int8-seq500.rknn" \
   "https://huggingface.co/ShiWarai/gigaam-ctc-rknn/resolve/main/gigaam-ctc-large-int8-seq500.rknn"
-wget -O multilingual_vocab.txt \
+wget -O "$ROS_GIGAAM_MODEL_PATH/multilingual_vocab.txt" \
   "https://huggingface.co/ShiWarai/gigaam-ctc-rknn/resolve/main/multilingual_vocab.txt"
-wget -O silero_vad.onnx \
+wget -O "$ROS_VAD_MODEL_PATH" \
   "https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.onnx"
 ```
+
 md5 large int8 (сверка): `e798642469f9c5aa09944077f98023a9`.
 Либо путь через `model_path` (каталог с `.rknn` + `multilingual_vocab.txt` или сам `.rknn`).
 
@@ -86,7 +91,7 @@ ros2 launch rds_2p llm_layer.launch.py stt:=gigaam vad_enabled:=true \
 ## Параметры gigaam_node
 | Параметр | Смысл |
 |---|---|
-| `model_path` | каталог модели (`.rknn` + vocab) или путь к `.rknn` (по умолчанию `share/gigaam_ros/models`) |
+| `model_path` | каталог модели (`.rknn` + vocab) или путь к `.rknn` (`ROS_GIGAAM_MODEL_PATH`) |
 | `model_file` | имя `.rknn` внутри каталога (пусто — первая найденная) |
 | `vocab_path` | `multilingual_vocab.txt` (пусто — рядом с `.rknn`) |
 | `rknn_lib` | путь к `librknnrt.so` (пусто — `RKNN_LIB` или системная) |

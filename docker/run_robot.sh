@@ -1,8 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MODELS_ENV_FILE="${MODELS_ENV_FILE:-$ROOT_DIR/ros_packages/.env}"
+if [ -f "$MODELS_ENV_FILE" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$MODELS_ENV_FILE"
+  set +a
+fi
+
 IMAGE="${IMAGE:-rds2p/robot:humble}"
-MODELS_DIR="${MODELS_DIR:-$HOME/RDS-2P-models}"
+MODELS_DIR="${MODELS_DIR:-${ROS_MODELS_PATH:-}}"
+if [ -z "$MODELS_DIR" ]; then
+  echo "❌ ROS_MODELS_PATH не задан — скопируйте ros_packages/.env.example в ros_packages/.env или передайте MODELS_DIR" >&2
+  exit 1
+fi
 LAUNCH="${LAUNCH_OVERRIDE:-ros2 launch rds_2p panda.launch.py}"
 
 # Сеть DDS: по умолчанию — штатные дефолты ROS 2 (domain 0, rmw по умолчанию образа).
@@ -27,6 +40,9 @@ fi
 ARGS=(docker run --rm -i --network host --privileged --shm-size=4g
       --group-add audio
       -v "$MODELS_DIR:/models:ro")
+if [ -f "$MODELS_ENV_FILE" ]; then
+  ARGS+=(-v "$MODELS_ENV_FILE:/opt/rds2p/models.env:ro")
+fi
 if [ -t 0 ]; then ARGS+=(-t); fi
 
 [ -n "${ROS_DOMAIN_ID:-}" ] && ARGS+=(-e "ROS_DOMAIN_ID=${ROS_DOMAIN_ID}")

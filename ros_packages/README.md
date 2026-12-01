@@ -18,6 +18,18 @@
 
 Подробности по отдельным пакетам — в их `README.md` внутри `src/<пакет>/`.
 
+## Модели
+
+Внешние модели (LLM, OSM/Kev, Vosk, GigaAM, Paroli, VAD, embeddings) не входят в git. Пути задаются в локальном `ros_packages/.env` (шаблон — `ros_packages/.env.example`). Из корня репозитория:
+
+```bash
+cp ros_packages/.env.example ros_packages/.env
+# отредактируйте ROS_MODELS_PATH под платформу
+set -a; source ros_packages/.env; set +a
+```
+
+В Docker `docker/run_robot.sh` монтирует `ros_packages/.env` в контейнер; `rds_2p` устанавливает его как `models.env` в share для автозагрузки из `~/.bashrc`.
+
 ## Предварительные требования
 
 - ОС: ориентир **Ubuntu 22.04** (ROS 2 Humble); скрипты в `scripts/` подставляют Python-пакеты в `.../python3.10/dist-packages` под этот стек.

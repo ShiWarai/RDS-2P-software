@@ -7,11 +7,11 @@ ROS 2 узел **Paroli** на **RK3588** (ONNX + RKNN, Piper‑совмести
 | Путь | Назначение |
 |------|------------|
 | **`vendor/paroli-cli`**, **`vendor/lib/*.so`** | Из сборки **paroli-tts**; без **paroli-cli** CMake не соберёт пакет. |
-| **`models/`** | Не хранится в git (см. **`models/README.md`** и **`.gitignore`**). После `colcon` кладётся в **`share/paroli_ros/models/`**. |
+| **`models/`** | В git только **`models/README.md`**; **`models/espeak-ng-data/`** ставится локально. Голос — внешний **`ROS_PAROLI_MODEL_PATH`** из `.env`. |
 
-Голос по умолчанию: **`models/ruslan/`** — только **`encoder.onnx`**, **`decoder.rknn`**, **`ru_RU-ruslan-medium.onnx.json`**, плюс **`models/espeak-ng-data/`**. Остальное из полного `rsync` (`decoder.onnx`, `*.onnx` вес, старые копии в корне `models/`) для этой ноды не нужно — см. **`models/README.md`**.
+Голос: **`$ROS_PAROLI_MODEL_PATH/ruslan/`** (HF **`ShiWarai/paroli-rknn-ru`**) — **`encoder.onnx`**, **`decoder.rknn`**, **`ru_RU-ruslan-medium.onnx.json`**; **`espeak-ng-data`** берётся из пакета. Путь задаётся в `.env` или параметром/launch-аргументом **`model_root`**.
 
-Другой голос: параметры **`encoder_path`**, **`decoder_path`**, **`model_config_path`**; **`espeak_data_path`** обычно общий.
+Другой голос: **`model_root`** (каталог с `<voice>/…`) либо параметры **`encoder_path`**, **`decoder_path`**, **`model_config_path`**; **`espeak_data_path`** обычно общий.
 
 **Сервис `/audio/output/speak`** → **`rds_2p_audio/srv/Speak`**: **`text`**, **`volume`** — множитель амплитуды PCM после ресемплинга (`0` — тишина, `1` — без изменений, `>1` — усиление с клипом int16). Если **`volume <= 0`** (поле опущено/ноль), используется параметр ноды **`tts_volume`** (в launch по умолчанию **1.8**); задавай `volume` явно, чтобы не зависеть от него.
 
@@ -23,10 +23,19 @@ ROS 2 узел **Paroli** на **RK3588** (ONNX + RKNN, Piper‑совмести
 
 ## Модели
 
+Голос скачивается из HF в `ROS_PAROLI_MODEL_PATH` (см. `.env`):
+
 ```bash
-rsync -a ~/paroli-tts/models/ruslan/           src/paroli_ros/models/ruslan/
-rsync -a ~/paroli-tts/models/espeak-ng-data/   src/paroli_ros/models/espeak-ng-data/
-colcon build --packages-select paroli_ros
+set -a; source ros_packages/.env; set +a
+hf download ShiWarai/paroli-rknn-ru --local-dir "$ROS_PAROLI_MODEL_PATH"
+# или
+git clone https://huggingface.co/ShiWarai/paroli-rknn-ru "$ROS_PAROLI_MODEL_PATH"
+```
+
+`espeak-ng-data` остаётся в пакете (`models/espeak-ng-data/`). Если модели лежат в другом месте:
+
+```bash
+ros2 launch paroli_ros tts.launch.py model_root:=/path/to/paroli-rknn-ru
 ```
 
 ## Запуск
@@ -68,7 +77,8 @@ ros2 service call /audio/output/speak rds_2p_audio/srv/Speak '{text: "Приве
 | `split_sentences_for_synthesis` | **`false`** | **`true`** — обход без пересобранного `paroli-cli` (см. ниже). |
 | `between_sentence_silence_sec` | `0.12` | Пауза между частями при split. |
 | `paroli_cli_path`, `paroli_ld_library_path` | из префикса пакета | |
-| `encoder_path`, `decoder_path`, `model_config_path`, `espeak_data_path` | `models/ruslan/…`, `models/espeak-ng-data` | |
+| `model_root` | `ROS_PAROLI_MODEL_PATH` из `.env` | Каталог HF-модели; внутри `ruslan/`. |
+| `encoder_path`, `decoder_path`, `model_config_path`, `espeak_data_path` | из `model_root` / `share` | Явные пути переопределяют. |
 | `accelerator` | `''` | Опционально для ONNX (`--accelerator`). |
 | `length_scale` | **`-1`** | **`≥0`** → `--length-scale` (Piper: меньше 1 — быстрее, больше 1 — медленнее). **`-1`** — не задавать (дефолт из конфига модели). |
 | `noise_scale` | **`-1`** | **`≥0`** → `--noise-scale`; **`-1`** — не задавать. |
@@ -97,7 +107,7 @@ ros2 launch paroli_ros tts.launch.py voice_formant:=-6
 ```
 Менять на лету: `ros2 param set /paroli_ros voice_pitch -7.0` (без перезапуска — читается при каждом синтезе).
 
-**`tts.launch.py`** пробрасывает: `output_topic`, `frame_id`, `output_sample_rate`, `chunk_frames`, `force_stereo`, `use_stdbuf`, **`length_scale`**, **`noise_scale`**, **`noise_w`**, **`voice_pitch`**, **`voice_formant`**, **`voice_tempo`**. Громкость **`/speak`** — только поле **`volume`** в **`Speak`**; **`tts_volume`** и прочее — через `ros2 run … --ros-args -p …`.
+**`tts.launch.py`** пробрасывает: **`model_root`**, `output_topic`, `frame_id`, `output_sample_rate`, `chunk_frames`, `force_stereo`, `use_stdbuf`, **`length_scale`**, **`noise_scale`**, **`noise_w`**, **`voice_pitch`**, **`voice_formant`**, **`voice_tempo`**. Громкость **`/speak`** — только поле **`volume`** в **`Speak`**; **`tts_volume`** и прочее — через `ros2 run … --ros-args -p …`.
 
 ### Несколько предложений / «пропало начало или конец текста»
 

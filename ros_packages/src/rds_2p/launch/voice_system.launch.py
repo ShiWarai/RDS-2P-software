@@ -20,6 +20,8 @@ LLM (``rkllm_ros``, ``system_one``, ``mirea_rag``) в этот launch не вх�
 
 from __future__ import annotations
 
+import os
+
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
@@ -160,6 +162,7 @@ def _setup(context, *_args, **_kwargs):
             "output_topic": LaunchConfiguration("output_topic"),
             "output_sample_rate": LaunchConfiguration("output_sample_rate"),
             "frame_id": LaunchConfiguration("paroli_frame_id"),
+            "model_root": LaunchConfiguration("paroli_model_root"),
         }.items(),
     )
 
@@ -293,6 +296,11 @@ def generate_launch_description():
                 "paroli_frame_id",
                 default_value="tts.paroli",
                 description="Paroli header.frame_id",
+            ),
+            DeclareLaunchArgument(
+                "paroli_model_root",
+                default_value=os.environ.get("ROS_PAROLI_MODEL_PATH", ""),
+                description="Каталог HF-модели paroli-rknn-ru (внутри ruslan/)",
             ),
             DeclareLaunchArgument(
                 "lip_sync_face_topic",

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""paroli_ros: дефолты из префикса пакета (paroli-cli и vendor/lib)."""
+"""paroli_ros: голос из ROS_PAROLI_MODEL_PATH, espeak из share пакета."""
+
+import os
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
@@ -9,7 +11,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
-    # Все тяжёлые дефолты задаются в tts_node.py через ament_index.
+    # model_root/espeak-ng-data разрешаются в tts_node.py; здесь только проброс.
     return LaunchDescription([
         DeclareLaunchArgument(
             'output_topic',
@@ -30,6 +32,11 @@ def generate_launch_description():
             'frame_id',
             default_value='tts.paroli',
             description='header.frame_id',
+        ),
+        DeclareLaunchArgument(
+            'model_root',
+            default_value=os.environ.get('ROS_PAROLI_MODEL_PATH', ''),
+            description='Каталог HF-модели paroli-rknn-ru (внутри ruslan/)',
         ),
         DeclareLaunchArgument(
             'output_sample_rate',
@@ -96,6 +103,7 @@ def generate_launch_description():
                 'speak_service': LaunchConfiguration('speak_service'),
                 'stop_speech_service': LaunchConfiguration('stop_speech_service'),
                 'frame_id': LaunchConfiguration('frame_id'),
+                'model_root': LaunchConfiguration('model_root'),
                 'output_sample_rate': ParameterValue(
                     LaunchConfiguration('output_sample_rate'), value_type=int),
                 'chunk_frames': ParameterValue(

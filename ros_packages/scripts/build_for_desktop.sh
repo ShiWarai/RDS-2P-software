@@ -5,8 +5,8 @@
 #   (без параметров)   native — установка в живую систему (colcon + dist-packages)
 #   --prepare-only     подготовить docker-контекст и выйти (эквивалент PREPARE_ONLY=1)
 #   --docker           подготовить контекст и выполнить docker build
-#   --models           скачивать runtime-модели (Vosk, RNNoise) и в docker/prepare
-#                      режимах (по умолчанию только native: модели монтируются на runtime)
+#   --models           скачивать RNNoise и в docker/prepare
+#                      (модели STT/TTS — runtime-активы в ROS_MODELS_PATH из .env)
 # Env для docker-режимов: IMAGE, PREPARE_ONLY=1 (compat).
 set -e
 
@@ -187,44 +187,9 @@ else
     echo "ℹ️ vosk_ros уже существует"
 fi
 
-# Модель Vosk — runtime-актив: native качает всегда, docker/prepare — только с --models.
-# Зеркало на HF: alphacephei.com подвешивает тело ответа — соединение открывается,
-# но байты не идут; размер файла сверен с официальным ETag: 46236750 байт.
-# ВАЖНО: свежий клон vosk_ros не содержит каталога models (он в .gitignore пакета),
-# а CMake install(DIRECTORY models) без него падает — гарантируем пустой каталог.
-# Сама модель — runtime-актив (в контейнере монтируется в /models).
-VOSK_MODEL_PATH="src/vosk_ros/models/vosk-model-small-ru-0.22"
-VOSK_MODEL_DIR="src/vosk_ros/models"
-mkdir -p "$VOSK_MODEL_DIR"
-if package_is_skipped "vosk_ros"; then
-    echo "⏭️ vosk_ros игнорируется на desktop — модель Vosk не скачиваем"
-elif [ -d "$VOSK_MODEL_PATH" ]; then
-    echo "ℹ️ Модель Vosk уже установлена: $VOSK_MODEL_PATH"
-elif [ "$MODE" = native ] || [ "$MODELS" = true ]; then
-    echo "📥 Скачиваем модель Vosk (vosk-model-small-ru-0.22)..."
-    mkdir -p "$VOSK_MODEL_DIR"
-    pushd "$VOSK_MODEL_DIR" >/dev/null
-    VOSK_MODEL_ZIP="vosk-model-small-ru-0.22.zip"
-    VOSK_URL="https://huggingface.co/localstack/vosk-models/resolve/main/vosk-model-small-ru-0.22.zip"
-    if [ ! -f "$VOSK_MODEL_ZIP" ]; then
-        if [ "$MODE" = native ]; then
-            wget -q --show-progress -O "$VOSK_MODEL_ZIP" "$VOSK_URL"
-        else
-            timeout 180 wget -q -T 30 --tries=1 -O "$VOSK_MODEL_ZIP" "$VOSK_URL" 2>/dev/null || true
-        fi
-    fi
-    if [ -f "$VOSK_MODEL_ZIP" ] && [ -s "$VOSK_MODEL_ZIP" ]; then
-        python3 -m zipfile -e "$VOSK_MODEL_ZIP" .
-        rm -f "$VOSK_MODEL_ZIP"
-        echo "✅ Модель Vosk установлена в $VOSK_MODEL_PATH"
-    else
-        echo "⚠️ Модель Vosk не скачалась (сеть/таймаут). Для образа модель — runtime-актив."
-        rm -f "$VOSK_MODEL_ZIP" 2>/dev/null || true
-    fi
-    popd >/dev/null
-else
-    echo "ℹ️ Модель Vosk не качаем (docker/prepare): runtime-актив; --models — чтобы положить в контекст"
-fi
+# Модели — runtime-актив в ROS_MODELS_PATH (см. .env); в пакет не качаем.
+# Пустой models/ нужен upstream CMake vosk_ros (install(DIRECTORY models)).
+mkdir -p src/vosk_ros/models
 
 # mujoco_playground (locomotion/rds2p) — вендорный subset прямо в репозитории
 # (ros_packages/deps/mujoco_playground). Внешних клонов нет; если каталога нет —

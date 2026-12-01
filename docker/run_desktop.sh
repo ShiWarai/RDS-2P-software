@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MODELS_ENV_FILE="${MODELS_ENV_FILE:-$ROOT_DIR/ros_packages/.env}"
+if [ -f "$MODELS_ENV_FILE" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$MODELS_ENV_FILE"
+  set +a
+fi
+
 IMAGE="${IMAGE:-rds2p/desktop:humble}"
 LAUNCH="${LAUNCH_OVERRIDE:-ros2 launch rds_2p_inference virtual_twin_desktop.launch.py}"
 
@@ -11,6 +20,9 @@ LAUNCH="${LAUNCH_OVERRIDE:-ros2 launch rds_2p_inference virtual_twin_desktop.lau
 DDS_PROFILES_FILE="${DDS_PROFILES_FILE:-}"
 
 ARGS=(docker run --rm -i --network host --shm-size=1g)
+if [ -f "$MODELS_ENV_FILE" ]; then
+  ARGS+=(-v "$MODELS_ENV_FILE:/opt/rds2p/models.env:ro")
+fi
 if [ -t 0 ]; then ARGS+=(-t); fi
 
 [ -n "${ROS_DOMAIN_ID:-}" ] && ARGS+=(-e "ROS_DOMAIN_ID=${ROS_DOMAIN_ID}")

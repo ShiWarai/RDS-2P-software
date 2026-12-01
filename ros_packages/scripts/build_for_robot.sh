@@ -5,13 +5,13 @@
 #   (без параметров)   native — установка в живую систему (colcon + dist-packages)
 #   --prepare-only     подготовить docker-контекст и выйти (эквивалент PREPARE_ONLY=1)
 #   --docker           подготовить контекст и выполнить docker build
-#   --models           скачивать runtime-модели (Vosk, RNNoise) и в docker/prepare
-#                      режимах (по умолчанию только native: модели — runtime-активы,
+#   --models           скачивать RNNoise и в docker/prepare
+#                      (модели STT/TTS — runtime-активы в ROS_MODELS_PATH из .env,
 #                      монтируются в /models, в контекст/образ не нужны)
 # Env для docker-режимов: IMAGE, PLATFORM (rk3588|rk3576|rk3562|rk3568|rk3588s|generic|auto),
 # ALLOW_CROSS=1, BUILD_WORKERS, PREPARE_ONLY=1 (compat), NPU=1 (prepare/docker: неполный
 # vendor RK-рантайма = ошибка, не предупреждение — для CI-сборки robot-rk3588).
-# Общая логика prepare (клоны, OnnxRuntime, twin-меши, Vosk, RNNoise-модель) едина для всех режимов.
+# Общая логика prepare (клоны, OnnxRuntime, twin-меши, RNNoise-модель) едина для всех режимов.
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -316,44 +316,9 @@ for pkg in vosk_ros rds_2p_telegram_bot rds_2p_inference rds_2p_joystick rds_2p_
 done
 echo "📦 pip-deps: $PIPDEPS_DIR"
 
-# Модель Vosk — runtime-актив (монтируется в /models): native качает её всегда,
-# docker/prepare — только с флагом --models (иначе лишние 44+88 МБ едут в контекст/образ).
-# Качаем с HF-зеркала: alphacephei.com подвешивает тело ответа; размер сверен с ETag.
-# ВАЖНО: свежий клон vosk_ros не содержит каталога models (он в .gitignore пакета),
-# а CMake install(DIRECTORY models) без него падает — гарантируем пустой каталог.
-# Сама модель — runtime-актив (в контейнере монтируется в /models).
-VOSK_MODEL_PATH="src/vosk_ros/models/vosk-model-small-ru-0.22"
-VOSK_MODEL_DIR="src/vosk_ros/models"
-mkdir -p "$VOSK_MODEL_DIR"
-if [ -d "$VOSK_MODEL_PATH" ]; then
-    echo "ℹ️ Модель Vosk уже установлена: $VOSK_MODEL_PATH"
-elif [ "$MODE" = native ] || [ "$MODELS" = true ]; then
-    echo "📥 Скачиваем модель Vosk (vosk-model-small-ru-0.22)..."
-    mkdir -p "$VOSK_MODEL_DIR"
-    pushd "$VOSK_MODEL_DIR" >/dev/null
-    VOSK_MODEL_ZIP="vosk-model-small-ru-0.22.zip"
-    # Зеркало на HF: alphacephei.com подвешивает тело ответа (соединение открывается,
-    # байты не идут); размер файла сверен с официальным ETag: 46236750 байт
-    VOSK_URL="https://huggingface.co/localstack/vosk-models/resolve/main/vosk-model-small-ru-0.22.zip"
-    if [ "$MODE" = native ]; then
-        if [ ! -f "$VOSK_MODEL_ZIP" ]; then
-            wget -q --show-progress -O "$VOSK_MODEL_ZIP" "$VOSK_URL"
-        fi
-    else
-        timeout 180 wget -q -T 30 --tries=1 -O "$VOSK_MODEL_ZIP" "$VOSK_URL" 2>/dev/null || true
-    fi
-    if [ -f "$VOSK_MODEL_ZIP" ] && [ -s "$VOSK_MODEL_ZIP" ]; then
-        python3 -m zipfile -e "$VOSK_MODEL_ZIP" .
-        rm -f "$VOSK_MODEL_ZIP"
-        echo "✅ Модель Vosk установлена в $VOSK_MODEL_PATH"
-    else
-        echo "⚠️ Модель Vosk не скачалась (сеть/таймаут). Для образа модель — runtime-актив (монтируется в /models)."
-        rm -f "$VOSK_MODEL_ZIP" 2>/dev/null || true
-    fi
-    popd >/dev/null
-else
-    echo "ℹ️ Модель Vosk не качаем (docker/prepare): runtime-актив, монтируется в /models; --models — чтобы положить в контекст"
-fi
+# Модели — runtime-актив в ROS_MODELS_PATH (см. .env); в пакет не качаем.
+# Пустой models/ нужен upstream CMake vosk_ros (install(DIRECTORY models)).
+mkdir -p src/vosk_ros/models
 
 # Vendor для rkllm_ros: RKLLM/RKNN runtime (.so + заголовки). Качаем с GitHub
 # airockchip/rknn-llm; fallback — локальный клон (~/rknn-llm, override: RKLLM_SRC).

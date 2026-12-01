@@ -11,6 +11,8 @@ panda_commands исполняет then-цепочку (PandaCommand / cmd_vel / 
 Командный парсер (command_parser) не нужен: routine_id отправляются напрямую.
 """
 
+import os
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
@@ -28,7 +30,7 @@ def generate_launch_description():
             description='native — Kev в ROS 2 ноде; http — клиент контейнера'),
         DeclareLaunchArgument(
             'model_root',
-            default_value='/home/orangepi/models/kev-0.8b-rubot-rknn',
+            default_value=os.environ.get('ROS_OSM_MODEL_PATH', ''),
             description='Каталог Kev Rubot/MIREA для native'),
         DeclareLaunchArgument(
             'model_file', default_value='',

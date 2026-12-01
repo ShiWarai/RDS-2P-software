@@ -16,3 +16,6 @@ build/
 **/node_modules/
 **/*.pyc
 **/*.log
+# локальный конфиг путей (шаблон .env.example не исключаем)
+.env
+**/.env

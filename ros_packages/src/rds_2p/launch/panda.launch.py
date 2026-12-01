@@ -23,6 +23,7 @@ RAG можно временно заблокировать/разблокиро�
 OSM теперь нативный ROS 2 узел system_one_ros (без Docker/HTTP).
 Модель Kev и NPU-библиотеки задаются аргументами system_one_ros.
 """
+import os
 from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
@@ -48,11 +49,17 @@ def generate_launch_description():
             "stt", default_value="gigaam",
             description="STT для voice_system: gigaam | vosk"),
         DeclareLaunchArgument(
-            "vosk_model_path", default_value="",
+            "vosk_model_path",
+            default_value=os.environ.get("ROS_VOSK_MODEL_PATH", ""),
             description="Каталог модели Vosk; пусто — модель из share/vosk_ros"),
         DeclareLaunchArgument(
-            "gigaam_model_path", default_value="",
+            "gigaam_model_path",
+            default_value=os.environ.get("ROS_GIGAAM_MODEL_PATH", ""),
             description="Каталог/файл модели GigaAM; пусто — модель из share/gigaam_ros"),
+        DeclareLaunchArgument(
+            "paroli_model_root",
+            default_value=os.environ.get("ROS_PAROLI_MODEL_PATH", ""),
+            description="Каталог HF-модели paroli-rknn-ru (внутри ruslan/)"),
         DeclareLaunchArgument("capturer_device", default_value="-1"),
         DeclareLaunchArgument("vad_enabled", default_value="false"),
         DeclareLaunchArgument("denoise", default_value="none"),
@@ -91,12 +98,10 @@ def generate_launch_description():
             "control_timeout_sec", default_value="0.5"),
         DeclareLaunchArgument(
             "encoder_model_path",
-            default_value="/home/orangepi/models/qwen3.5-2b-rkllm-rk3588/"
-                          "qwen3.5-2b_vision_rk3588.rknn"),
+            default_value=os.environ.get("ROS_LLM_ENCODER_PATH", "")),
         DeclareLaunchArgument(
             "llm_model_path",
-            default_value="/home/orangepi/models/qwen3.5-2b-rkllm-rk3588/"
-                          "qwen3.5-2b_w8a8_rk3588.rkllm"),
+            default_value=os.environ.get("ROS_LLM_RKLLM_PATH", "")),
         DeclareLaunchArgument(
             "system_one_url", default_value="http://127.0.0.1:18477",
             description="HTTP fallback (mode=http); native OSM URL не использует"),
@@ -105,7 +110,7 @@ def generate_launch_description():
             description="Потолок строки Kev (файл до 16384, ~1 MiB/токен RAM)"),
         DeclareLaunchArgument(
             "osm_model_root",
-            default_value="/home/orangepi/models/kev-0.8b-rubot-rknn",
+            default_value=os.environ.get("ROS_OSM_MODEL_PATH", ""),
             description="Каталог OSM Kev (Rubot/MIREA)"),
         DeclareLaunchArgument(
             "osm_model_file", default_value="",
@@ -195,6 +200,7 @@ def generate_launch_description():
                 "stt": LaunchConfiguration("stt"),
                 "vosk_model_path": LaunchConfiguration("vosk_model_path"),
                 "gigaam_model_path": LaunchConfiguration("gigaam_model_path"),
+                "paroli_model_root": LaunchConfiguration("paroli_model_root"),
                 "capturer_device": LaunchConfiguration("capturer_device"),
                 "vad_enabled": LaunchConfiguration("vad_enabled"),
                 "denoise": LaunchConfiguration("denoise"),

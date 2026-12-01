@@ -13,9 +13,9 @@
     требует ваш статичный экспорт silero_vad.onnx → .rknn; при старте логируются
     имена/формы тензоров для подгонки под экспорт).
 
-Модели (по умолчанию в share/gigaam_ros/models):
-  * CPU: ``silero_vad.onnx`` (параметр ``vad_model_path``).
-  * NPU: ``silero_vad*.rknn`` (параметры ``vad_rknn_path`` / ``rknn_lib``).
+Модели (общий .env):
+  * CPU: ``ROS_VAD_MODEL_PATH`` (``silero_vad.onnx``).
+  * NPU: ``ROS_VAD_RKNN_PATH`` (``silero_vad*.rknn``) / ``rknn_lib``.
 
   ros2 run gigaam_ros vad_node
   ros2 launch gigaam_ros vad.launch.py backend:=npu vad_rknn_path:=/path/silero_vad.rknn
@@ -35,7 +35,7 @@ if _HERE not in sys.path:
 
 import numpy as np
 import rclpy
-from ament_index_python.packages import get_package_share_directory
+
 from audio_common_msgs.msg import AudioStamped
 from rclpy.node import Node
 from rclpy.qos import (
@@ -86,12 +86,10 @@ class VadNode(Node):
         self._output_reliable = (
             self.get_parameter('output_reliable').get_parameter_value().bool_value)
 
-        share_models = os.path.join(get_package_share_directory('gigaam_ros'), 'models')
-
         if self._backend == 'cpu':
-            self._init_cpu(share_models)
+            self._init_cpu()
         elif self._backend == 'npu':
-            self._init_npu(share_models)
+            self._init_npu()
         else:
             self.get_logger().fatal(f'неизвестный backend VAD: {self._backend} (cpu|npu)')
             raise RuntimeError(f'unknown vad backend: {self._backend}')
@@ -148,15 +146,18 @@ class VadNode(Node):
 
     # ---- инициализация бэкендов ----------------------------------------------
 
-    def _init_cpu(self, share_models: str) -> None:
+    def _init_cpu(self) -> None:
         import sherpa_onnx
         model_path = self._str('vad_model_path')
         if not model_path:
-            model_path = os.path.join(share_models, 'silero_vad.onnx')
+            self.get_logger().fatal(
+                'vad_model_path не задан (ROS_VAD_MODEL_PATH)')
+            raise RuntimeError(
+                'vad_model_path is empty; set ROS_VAD_MODEL_PATH')
         if not os.path.isfile(model_path):
             self.get_logger().fatal(
                 f'VAD-модель не найдена: {model_path} '
-                '(положите silero_vad.onnx в models/ пакета или задайте vad_model_path)')
+                '(проверьте ROS_VAD_MODEL_PATH)')
             raise RuntimeError(f'vad model not found: {model_path}')
         config = sherpa_onnx.VadModelConfig()
         config.provider = 'cpu'
@@ -177,18 +178,14 @@ class VadNode(Node):
             config, buffer_size_in_seconds=30.0)
         self.get_logger().info(f'VAD backend=cpu: {model_path}')
 
-    def _init_npu(self, share_models: str) -> None:
+    def _init_npu(self) -> None:
         from rknn_engine import Engine, SileroVadRknn
         rknn_path = self._str('vad_rknn_path')
         if not rknn_path:
-            cands = sorted(
-                os.path.join(share_models, f) for f in os.listdir(share_models)
-                if f.endswith('.rknn')) if os.path.isdir(share_models) else []
-            if not cands:
-                self.get_logger().fatal(
-                    'backend=npu: не задан vad_rknn_path и в models/ нет .rknn')
-                raise RuntimeError('vad_rknn_path not set and no .rknn in models/')
-            rknn_path = cands[0]
+            self.get_logger().fatal(
+                'vad_rknn_path не задан (ROS_VAD_RKNN_PATH)')
+            raise RuntimeError(
+                'vad_rknn_path is empty; set ROS_VAD_RKNN_PATH')
         lib = self._str('rknn_lib') or os.environ.get('RKNN_LIB', 'librknnrt.so')
         engine = Engine(rknn_path, lib)
         self._vad = SileroVadRknn(engine)
@@ -350,7 +347,7 @@ class VadNode(Node):
         n = self._rs_buf.size
         if self._rs_pos >= n - 1:
             return np.zeros(0, dtype=np.float32)
-        count = int(np.floor((n - 1 - self._rs_pos) / self._rs_step)) + 1
+        count = int(np.floor((n - 2 - self._rs_pos) / self._rs_step)) + 1
         idx = self._rs_pos + self._rs_step * np.arange(count, dtype=np.float64)
         i0 = idx.astype(np.int32)
         frac = (idx - i0).astype(np.float32)

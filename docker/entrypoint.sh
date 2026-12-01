@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -e
 
+# Общие пути к моделям: .env монтируется docker/run_robot.sh / run_desktop.sh
+# в /opt/rds2p/models.env. В контейнере модели лежат в /models.
+export ROS_MODELS_PATH="${ROS_MODELS_PATH:-/models}"
+if [ -f /opt/rds2p/models.env ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . /opt/rds2p/models.env
+  set +a
+fi
+
 source /opt/ros/humble/setup.bash
 if [ -f /opt/rds2p/install/setup.bash ]; then
   source /opt/rds2p/install/setup.bash

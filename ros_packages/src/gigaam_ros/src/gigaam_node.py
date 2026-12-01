@@ -33,7 +33,7 @@ import time
 
 import numpy as np
 import rclpy
-from ament_index_python.packages import get_package_share_directory
+
 from audio_common_msgs.msg import AudioStamped
 from rclpy.action import ActionServer
 from rclpy.node import Node
@@ -154,11 +154,11 @@ class GigaamNode(Node):
                 AudioStamped, self._speech_bus_topic,
                 self._speech_bus_callback, sensor_qos)
 
-        # Путь к модели: параметр → по умолчанию share/gigaam_ros/models
-        # (как у vosk: директория модели внутри пакета).
         if not model_path:
-            model_path = os.path.join(
-                get_package_share_directory('gigaam_ros'), 'models')
+            self.get_logger().fatal(
+                'model_path не задан (ROS_GIGAAM_MODEL_PATH)')
+            raise RuntimeError(
+                'model_path is empty; set ROS_GIGAAM_MODEL_PATH')
 
         # Загружаем модель (NPU-контекст) один раз — аналог vosk.Model(model_path).
         try:

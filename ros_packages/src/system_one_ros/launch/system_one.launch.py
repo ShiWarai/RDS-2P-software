@@ -5,6 +5,8 @@
 HTTP-режим оставлен для совместимости (mode:=http, контейнер на server_url).
 """
 
+import os
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
@@ -24,7 +26,7 @@ def generate_launch_description():
             description='native — Kev внутри ROS 2 ноды; http — клиент контейнера'),
         DeclareLaunchArgument(
             'model_root',
-            default_value='/home/orangepi/models/kev-0.8b-rubot-rknn',
+            default_value=os.environ.get('ROS_OSM_MODEL_PATH', ''),
             description='Каталог Kev: *.rkllm, tokenizer.json, pointer.json, *.npy'),
         DeclareLaunchArgument(
             'model_file', default_value='',

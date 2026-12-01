@@ -10,7 +10,12 @@
 from __future__ import annotations
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction, UnsetEnvironmentVariable
+from launch.actions import (
+    DeclareLaunchArgument,
+    OpaqueFunction,
+    SetEnvironmentVariable,
+    UnsetEnvironmentVariable,
+)
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -104,6 +109,14 @@ def generate_launch_description():
             ),
         ),
         DeclareLaunchArgument(
+            "pulse_source",
+            default_value="alsa_input.platform-es8388-sound.stereo-fallback",
+            description=(
+                "Имя source PulseAudio для PULSE_SOURCE у audio_capturer (встроенный микрофон ES8388); "
+                "не зависит от default source и USB-устройств"
+            ),
+        ),
+        DeclareLaunchArgument(
             "output_channels",
             default_value="1",
             description="Каналы динамика",
@@ -194,5 +207,6 @@ def generate_launch_description():
             default_value="true",
             description="перезапускать audio_capturer при падении",
         ),
+        SetEnvironmentVariable("PULSE_SOURCE", LaunchConfiguration("pulse_source")),
         OpaqueFunction(function=_opaque_audio_nodes),
     ])

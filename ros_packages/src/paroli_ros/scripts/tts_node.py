@@ -35,6 +35,7 @@ PA_INT16 = 8
 
 _DEFAULT_VOICE_DIR = "ruslan"
 _DEFAULT_CONFIG_FILE = "ru_RU-ruslan-medium.onnx.json"
+_DEFAULT_MODEL_ROOT = os.environ.get("ROS_PAROLI_MODEL_PATH", "")
 
 
 def _np_int16_to_ros_sequence(samples: np.ndarray) -> array.array:
@@ -53,15 +54,27 @@ class ModelPaths:
     espeak_data: str
 
 
-def default_model_paths(pkg_share: str, voice_dir: str = _DEFAULT_VOICE_DIR) -> ModelPaths:
-    """Пути по умолчанию: models/<voice_dir>/… и общий espeak-ng-data."""
-    models = os.path.join(pkg_share, "models")
-    voice = os.path.join(models, voice_dir)
+def default_model_paths(
+        pkg_share: str, voice_dir: str = _DEFAULT_VOICE_DIR,
+        model_root: str = _DEFAULT_MODEL_ROOT) -> ModelPaths:
+    """model_root/<voice_dir>/…; путь задаётся ROS_PAROLI_MODEL_PATH (см. .env)."""
+    root = (model_root or os.environ.get("ROS_PAROLI_MODEL_PATH", "")).strip()
+    if not root:
+        raise RuntimeError(
+            "ROS_PAROLI_MODEL_PATH не задан — заполните .env или задайте model_root")
+    voice = os.path.join(root, voice_dir)
+    if not os.path.isfile(os.path.join(voice, _DEFAULT_CONFIG_FILE)):
+        raise RuntimeError(
+            f"нет конфига модели: {voice}/{_DEFAULT_CONFIG_FILE} "
+            "(проверьте ROS_PAROLI_MODEL_PATH)")
+    espeak = os.path.join(root, "espeak-ng-data")
+    if not os.path.isdir(espeak):
+        espeak = os.path.join(pkg_share, "models", "espeak-ng-data")
     return ModelPaths(
         encoder=os.path.join(voice, "encoder.onnx"),
         decoder=os.path.join(voice, "decoder.rknn"),
         config=os.path.join(voice, _DEFAULT_CONFIG_FILE),
-        espeak_data=os.path.join(models, "espeak-ng-data"),
+        espeak_data=espeak,
     )
 
 
@@ -264,7 +277,9 @@ class TtsNode(Node):
         pkg = "paroli_ros"
         prefix = get_package_prefix(pkg)
         share = get_package_share_directory(pkg)
-        paths = default_model_paths(share)
+        self.declare_parameter("model_root", _DEFAULT_MODEL_ROOT)
+        paths = default_model_paths(
+            share, model_root=str(self.get_parameter("model_root").value))
         default_cli = os.path.join(prefix, "lib", pkg, "paroli-cli")
         default_vendor_lib = os.path.join(prefix, "lib", pkg, "vendor", "lib")
 

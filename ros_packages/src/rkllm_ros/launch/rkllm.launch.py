@@ -24,12 +24,12 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument(
             'encoder_model_path',
-            default_value='',
+            default_value=os.environ.get('ROS_LLM_ENCODER_PATH', ''),
             description='Путь к vision encoder (.rknn)',
         ),
         DeclareLaunchArgument(
             'llm_model_path',
-            default_value='',
+            default_value=os.environ.get('ROS_LLM_RKLLM_PATH', ''),
             description='Путь к LLM (.rkllm)',
         ),
         DeclareLaunchArgument('max_new_tokens', default_value='2048'),
