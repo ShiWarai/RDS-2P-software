@@ -42,6 +42,11 @@ RUN python3 -m pip install --no-cache-dir \
       -c /opt/rds2p/pip-deps/constraints.txt \
       -r /opt/rds2p/pip-deps/requirements-gigaam_ros.txt
 
+# mirea_rag_ros — отдельным pip-вызовом: тот же CPU-индекс PyTorch, что у gigaam.
+RUN python3 -m pip install --no-cache-dir \
+      -c /opt/rds2p/pip-deps/constraints.txt \
+      -r /opt/rds2p/pip-deps/requirements-mirea_rag_ros.txt
+
 COPY ros_packages /opt/rds2p/ros-ws
 
 # onnxruntime SDK кладёт в контекст prepare (docker/build_robot.sh ->

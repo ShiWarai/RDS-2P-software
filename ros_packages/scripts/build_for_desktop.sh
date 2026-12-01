@@ -100,7 +100,7 @@ bash "$SCRIPT_DIR/fetch_onnxruntime.sh"
 PIPDEPS_DIR="$ROOT_DIR/pip-deps"
 mkdir -p "$PIPDEPS_DIR"
 cp -f constraints.txt "$PIPDEPS_DIR/constraints.txt"
-for pkg in rds_2p_telegram_bot rds_2p_inference rds_2p_vision; do
+for pkg in rds_2p_telegram_bot rds_2p_inference rds_2p_vision mirea_rag_ros; do
     cp -f "src/$pkg/requirements.txt" "$PIPDEPS_DIR/requirements-$pkg.txt"
 done
 echo "📦 pip-deps: $PIPDEPS_DIR"

@@ -163,7 +163,7 @@ bash "$SCRIPT_DIR/fetch_onnxruntime.sh"
 PIPDEPS_DIR="$ROOT_DIR/pip-deps"
 mkdir -p "$PIPDEPS_DIR"
 cp -f constraints.txt "$PIPDEPS_DIR/constraints.txt"
-for pkg in vosk_ros rds_2p_telegram_bot rds_2p_inference rds_2p_joystick rds_2p_vision system_one_ros gigaam_ros; do
+for pkg in vosk_ros rds_2p_telegram_bot rds_2p_inference rds_2p_joystick rds_2p_vision system_one_ros gigaam_ros mirea_rag_ros; do
     cp -f "src/$pkg/requirements.txt" "$PIPDEPS_DIR/requirements-$pkg.txt"
 done
 echo "📦 pip-deps: $PIPDEPS_DIR"

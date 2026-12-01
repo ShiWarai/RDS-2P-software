@@ -29,6 +29,12 @@ RUN python3 -m pip install --no-cache-dir \
       -r /opt/rds2p/pip-deps/requirements-rds_2p_inference.txt \
       -r /opt/rds2p/pip-deps/requirements-rds_2p_vision.txt
 
+# mirea_rag_ros — отдельным pip-вызовом: его requirements подключают
+# CPU-индекс PyTorch (sentence-transformers/эмбеддинги локального RAG).
+RUN python3 -m pip install --no-cache-dir \
+      -c /opt/rds2p/pip-deps/constraints.txt \
+      -r /opt/rds2p/pip-deps/requirements-mirea_rag_ros.txt
+
 COPY ros_packages /opt/rds2p/ros-ws
 
 # onnxruntime SDK кладёт в контекст prepare (docker/build_desktop.sh ->
