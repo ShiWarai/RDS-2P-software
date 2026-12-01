@@ -205,4 +205,5 @@ ros2 launch rds_2p_joystick ps4_joystick.launch.py
 - `rkllm` хочет большой `/dev/shm` — 4g в `run_robot.sh`, не уменьшать.
 - NumPy 2.x и cv_bridge Humble / rknn-toolkit2: пин `numpy<=1.26.4` задан в `ros_packages/constraints.txt` и применяется ко всем pip-установкам (включая внешний клон vosk_ros) — не ослаблять.
 - udev-правила ds4drv из `build_for_robot.sh` внутрь образа не переносятся: при `--privileged` hidraw/uinput доступны всем; для точечных прав правила создавать на хосте.
+- `system_one` (native) грузит RK-рантайм из того же вендора `rkllm_ros`, что и `rkllm_node` (автопоиск: env `ROS_RKLLM_LIB`/`ROS_RKNPU_LIB` → `lib/rkllm_ros/vendor/lib` → legacy `/opt/npu`). `/opt/npu` и симлинки в pod'ах не нужны.
 - Хостам робота/desktop ROS2 не нужен; сборочные скрипты хоста (`ros_packages/scripts/build_for_*`) остаются для нативной разработки — docker-путь от них независим.

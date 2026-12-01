@@ -32,10 +32,18 @@ def generate_launch_description():
             'model_file', default_value='',
             description='Имя .rkllm в model_root; пусто — найти автоматически '
                         '(предпочитая *rubot*)'),
+        # Пустые дефолты — автопоиск в ноде (та же схема, что у rkllm_node):
+        # env ROS_RKLLM_LIB/ROS_RKNPU_LIB → vendor rkllm_ros
+        # (lib/rkllm_ros/vendor/lib, unversioned .so) → legacy /opt/npu.
         DeclareLaunchArgument(
-            'rkllm_lib', default_value='/opt/npu/librkllmrt-1.3.1.so'),
+            'rkllm_lib',
+            default_value=os.environ.get('ROS_RKLLM_LIB', ''),
+            description='librkllmrt (явный путь); пусто — автопоиск'),
         DeclareLaunchArgument(
-            'rknpu_lib', default_value='/opt/npu/librknnrt-2.3.2.so'),
+            'rknpu_lib',
+            default_value=os.environ.get('ROS_RKNPU_LIB', ''),
+            description='librknnrt (явный путь, RTLD_GLOBAL до RKLLM); '
+                        'пусто — автопоиск'),
         DeclareLaunchArgument('model', default_value='kev-0.8b'),
         DeclareLaunchArgument(
             'max_context', default_value='2048',

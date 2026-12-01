@@ -32,10 +32,17 @@ uint32 latency_ms
 |----------|--------------|
 | `model_root` | `ROS_OSM_MODEL_PATH` из `.env` |
 | `model_file` | пусто → первый `*rubot*.rkllm` в `model_root` |
-| `rkllm_lib` | `/opt/npu/librkllmrt-1.3.1.so` |
-| `rknpu_lib` | `/opt/npu/librknnrt-2.3.2.so` |
+| `rkllm_lib` | пусто → автопоиск (см. ниже) |
+| `rknpu_lib` | пусто → автопоиск (см. ниже); отсутствие не фатально (предупреждение) |
 | `model` | `kev-0.8b` |
 | `max_context` | `2048` (файл до 16384, ~1 MiB/токен RAM) |
+
+**Автопоиск RK-библиотек** (та же схема, что у `rkllm_node`, — один вендор на оба узла):
+первый существующий из 1) параметр `rkllm_lib`/`rknpu_lib` (или env
+`ROS_RKLLM_LIB`/`ROS_RKNPU_LIB`), 2) vendor пакета `rkllm_ros`
+(`<prefix>/lib/rkllm_ros/vendor/lib/librkllmrt.so`, `librknnrt.so` — unversioned),
+3) legacy `/opt/npu/librkllmrt-1.3.1.so` / `/opt/npu/librknnrt-2.3.2.so`.
+В robot-образах путь (2) — штатный, `/opt/npu` и симлинки не нужны.
 
 Активная модель — **`kev-0.8b-rubot-mirea-w8a8-opt0-ctx16384.rkllm`**
 (HF `ShiWarai/kev-0.8b-rubot-rknn`: русские команды робота + MIREA RAG gate).

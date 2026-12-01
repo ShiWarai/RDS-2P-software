@@ -6,8 +6,11 @@
 
 Модель и библиотеки задаются параметрами:
   model_root  — каталог с kev-*.rkllm, tokenizer.json, pointer.json, *.npy
-  rkllm_lib   — librkllmrt-1.3.1.so
-  rknpu_lib   — librknnrt-2.3.2.so (грузится RTLD_GLOBAL до RKLLM)
+  rkllm_lib   — librkllmrt (пусто — автопоиск: env ROS_RKLLM_LIB,
+                затем vendor rkllm_ros, затем legacy /opt/npu)
+  rknpu_lib   — librknnrt (пусто — автопоиск: env ROS_RKNPU_LIB, затем
+                vendor rkllm_ros, затем legacy /opt/npu); грузится
+                RTLD_GLOBAL до RKLLM, отсутствие не фатально
 """
 
 from __future__ import annotations
@@ -38,6 +41,39 @@ from osm_app.api import (  # noqa: E402
 from osm_app.kev_engine import KevEngine  # noqa: E402
 
 
+def _rk_vendor_dir() -> str:
+    """Каталог RK-рантайма rkllm_ros (те же unversioned .so, что у rkllm_node)."""
+    try:
+        from ament_index_python.packages import get_package_prefix
+    except Exception:  # noqa: BLE001
+        return ''
+    try:
+        return os.path.join(
+            get_package_prefix('rkllm_ros'), 'lib', 'rkllm_ros', 'vendor', 'lib')
+    except Exception:  # noqa: BLE001
+        return ''
+
+
+def _resolve_rk_lib(
+        param_value: str, env_name: str, vendor_name: str,
+        legacy: str) -> str:
+    """Первый существующий из: параметр → env → vendor rkllm_ros → legacy /opt/npu.
+
+    Пустая строка — ничего не найдено (обязательность решает вызывающий).
+    """
+    vendor = _rk_vendor_dir()
+    candidates = [
+        (param_value or '').strip(),
+        (os.environ.get(env_name) or '').strip(),
+        os.path.join(vendor, vendor_name) if vendor else '',
+        legacy,
+    ]
+    for cand in candidates:
+        if cand and os.path.isfile(cand):
+            return cand
+    return ''
+
+
 class SystemOneNative(Node):
     def __init__(self) -> None:
         super().__init__('system_one')
@@ -45,17 +81,20 @@ class SystemOneNative(Node):
         self.declare_parameter(
             'model_root', os.environ.get('ROS_OSM_MODEL_PATH', ''))
         self.declare_parameter('model_file', '')
-        self.declare_parameter(
-            'rkllm_lib', '/opt/npu/librkllmrt-1.3.1.so')
-        self.declare_parameter(
-            'rknpu_lib', '/opt/npu/librknnrt-2.3.2.so')
+        # Пустые дефолты — автопоиск: env → vendor rkllm_ros → legacy /opt/npu.
+        self.declare_parameter('rkllm_lib', os.environ.get('ROS_RKLLM_LIB', ''))
+        self.declare_parameter('rknpu_lib', os.environ.get('ROS_RKNPU_LIB', ''))
         self.declare_parameter('model', 'kev-0.8b')
         # Потолок строки Kev; файл держит 16384, но арена ~1 MiB/токен.
         self.declare_parameter('max_context', 2048)
 
         root = self._string_param('model_root')
-        rkllm_lib = self._string_param('rkllm_lib')
-        rknpu_lib = self._string_param('rknpu_lib')
+        rkllm_lib = _resolve_rk_lib(
+            self._string_param('rkllm_lib'), 'ROS_RKLLM_LIB',
+            'librkllmrt.so', '/opt/npu/librkllmrt-1.3.1.so')
+        rknpu_lib = _resolve_rk_lib(
+            self._string_param('rknpu_lib'), 'ROS_RKNPU_LIB',
+            'librknnrt.so', '/opt/npu/librknnrt-2.3.2.so')
         self._model = self._string_param('model') or 'kev-0.8b'
         self._max_context = int(self.get_parameter('max_context').value)
 
@@ -63,10 +102,17 @@ class SystemOneNative(Node):
             raise RuntimeError('ROS_OSM_MODEL_PATH не задан — заполните .env')
         if not os.path.isdir(root):
             raise RuntimeError(f'нет каталога модели: {root}')
-        if not os.path.isfile(rkllm_lib):
-            raise RuntimeError(f'нет RKLLM-библиотеки: {rkllm_lib}')
-        if os.path.isfile(rknpu_lib):
+        if not rkllm_lib:
+            raise RuntimeError(
+                'нет RKLLM-библиотеки (librkllmrt.so): задайте параметр '
+                'rkllm_lib или ROS_RKLLM_LIB, либо соберите rkllm_ros '
+                '(vendor: lib/rkllm_ros/vendor/lib)')
+        if rknpu_lib:
             ctypes.CDLL(rknpu_lib, mode=ctypes.RTLD_GLOBAL)
+        else:
+            self.get_logger().warning(
+                'librknnrt.so не найдена — RKLLM может не загрузиться '
+                '(NEEDED librknnrt.so); задайте rknpu_lib/ROS_RKNPU_LIB')
         os.environ['KEV_MAX_CONTEXT'] = str(self._max_context)
         self.get_logger().info(
             f'загружаю Kev из {root}, model_file='
