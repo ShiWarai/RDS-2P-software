@@ -83,7 +83,8 @@ RUN cd /opt/rds2p/ros-ws \
          -r src/rds_2p_telegram_bot/requirements.txt \
          -r src/rds_2p_inference/requirements.txt \
          -r src/rds_2p_joystick/requirements.txt \
-         -r src/rds_2p_vision/requirements.txt
+         -r src/rds_2p_vision/requirements.txt \
+         -r src/system_one_ros/requirements.txt
 
 # gigaam_ros — отдельным pip-вызовом: его requirements подключают CPU-индекс
 # PyTorch, чтобы не тянуть CUDA/nvidia-*; остальные пакеты этот индекс не видят.

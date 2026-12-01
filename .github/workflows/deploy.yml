@@ -87,6 +87,36 @@ jobs:
           cache-from: type=gha,scope=robot-arm64
           cache-to: type=gha,mode=max,scope=robot-arm64
 
+  # robot-rk3588 = тот же Dockerfile с NPU=1 (+rkllm_ros, vendor из airockchip/rknn-llm).
+  # GHA-кейш общий с test-robot: он контентно-адресный, NPU меняет только слой colcon.
+  test-robot-rk3588:
+    name: robot-rk3588 tests (arm64, NPU=1)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Prepare build context (NPU=1)
+        run: |
+          chmod +x docker/build_robot.sh
+          NPU=1 PREPARE_ONLY=1 ./docker/build_robot.sh
+
+      - name: Build (load, no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/robot.Dockerfile
+          platforms: linux/arm64
+          build-args: |
+            NPU=1
+          load: true
+          push: false
+          provenance: false
+          cache-from: type=gha,scope=robot-arm64
+          cache-to: type=gha,mode=max,scope=robot-arm64
+
   test-web:
     name: web tests (${{ matrix.arch }})
     # Без моделей (WITH_MODELS=0): тест проверяет, что контекст и образ собираются,
@@ -158,9 +188,9 @@ jobs:
 
   prerelease-desktop:
     name: prerelease desktop (${{ matrix.arch }})
-    needs: [test-desktop, test-robot]
+    needs: [test-desktop, test-robot, test-robot-rk3588]
     if: |
-      needs.test-desktop.result == 'success' && needs.test-robot.result == 'success' && (
+      needs.test-desktop.result == 'success' && needs.test-robot.result == 'success' && needs.test-robot-rk3588.result == 'success' && (
         (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_prerelease == 'true') ||
         (github.event_name == 'push' && github.ref == 'refs/heads/dev' && contains(github.event.head_commit.message, '[prerelease]'))
       )
@@ -212,9 +242,9 @@ jobs:
 
   prerelease-robot:
     name: prerelease robot (arm64)
-    needs: [test-desktop, test-robot]
+    needs: [test-desktop, test-robot, test-robot-rk3588]
     if: |
-      needs.test-desktop.result == 'success' && needs.test-robot.result == 'success' && (
+      needs.test-desktop.result == 'success' && needs.test-robot.result == 'success' && needs.test-robot-rk3588.result == 'success' && (
         (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_prerelease == 'true') ||
         (github.event_name == 'push' && github.ref == 'refs/heads/dev' && contains(github.event.head_commit.message, '[prerelease]'))
       )
@@ -258,11 +288,59 @@ jobs:
           cache-from: type=gha,scope=robot-arm64
           cache-to: type=gha,mode=max,scope=robot-arm64
 
+  prerelease-robot-rk3588:
+    name: prerelease robot-rk3588 (arm64, NPU=1)
+    needs: [test-desktop, test-robot, test-robot-rk3588]
+    if: |
+      needs.test-desktop.result == 'success' && needs.test-robot.result == 'success' && needs.test-robot-rk3588.result == 'success' && (
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_prerelease == 'true') ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/dev' && contains(github.event.head_commit.message, '[prerelease]'))
+      )
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set image name
+        run: |
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "IMG=ghcr.io/${OWNER}/rds-2p-software-robot-rk3588" >> $GITHUB_ENV
+
+      - name: Prepare build context (NPU=1)
+        run: |
+          chmod +x docker/build_robot.sh
+          NPU=1 PREPARE_ONLY=1 ./docker/build_robot.sh
+
+      - name: Build and push (prerelease)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/robot.Dockerfile
+          platforms: linux/arm64
+          build-args: |
+            NPU=1
+          push: true
+          provenance: false
+          tags: |
+            ${{ env.IMG }}:prerelease
+            ${{ env.IMG }}:${{ github.sha }}
+          cache-from: type=gha,scope=robot-arm64
+          cache-to: type=gha,mode=max,scope=robot-arm64
+
   prerelease-web:
     name: prerelease web (${{ matrix.arch }})
-    needs: [test-desktop, test-robot, test-web]
+    needs: [test-desktop, test-robot, test-robot-rk3588, test-web]
     if: |
-      needs.test-desktop.result == 'success' && needs.test-robot.result == 'success' && needs.test-web.result == 'success' && (
+      needs.test-desktop.result == 'success' && needs.test-robot.result == 'success' && needs.test-robot-rk3588.result == 'success' && needs.test-web.result == 'success' && (
         (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_prerelease == 'true') ||
         (github.event_name == 'push' && github.ref == 'refs/heads/dev' && contains(github.event.head_commit.message, '[prerelease]'))
       )

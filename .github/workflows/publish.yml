@@ -30,6 +30,9 @@ jobs:
           - image: robot
             arch: arm64
             runner: ubuntu-24.04-arm
+          - image: robot-rk3588
+            arch: arm64
+            runner: ubuntu-24.04-arm
           - image: web
             arch: amd64
             runner: ubuntu-latest
@@ -67,6 +70,8 @@ jobs:
         run: |
           if [ "${{ matrix.image }}" = "robot" ]; then
             chmod +x docker/build_robot.sh && PREPARE_ONLY=1 ./docker/build_robot.sh
+          elif [ "${{ matrix.image }}" = "robot-rk3588" ]; then
+            chmod +x docker/build_robot.sh && NPU=1 PREPARE_ONLY=1 ./docker/build_robot.sh
           elif [ "${{ matrix.image }}" = "web" ]; then
             chmod +x docker/build_web.sh && PREPARE_ONLY=1 ./docker/build_web.sh
           else
@@ -96,6 +101,24 @@ jobs:
           platforms: linux/arm64
           build-args: |
             NPU=0
+          push: true
+          provenance: false
+          tags: |
+            ${{ env.IMG }}:main
+            ${{ env.IMG }}:${{ github.event.workflow_run.head_sha }}
+          cache-from: type=gha,scope=robot-arm64
+
+      # robot-rk3588: тот же Dockerfile с NPU=1 (+rkllm_ros). Кэш общий с robot
+      # (контентно-адресный; NPU меняет только слой colcon).
+      - name: Build and push robot-rk3588 (arm64)
+        if: matrix.image == 'robot-rk3588'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/robot.Dockerfile
+          platforms: linux/arm64
+          build-args: |
+            NPU=1
           push: true
           provenance: false
           tags: |

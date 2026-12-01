@@ -1,10 +1,11 @@
 # Docker-образы RDS-2P
 
-Два самодостаточных образа на базе `ros:humble-ros-base`: весь ROS2-стек RDS-2P живёт внутри контейнера, на хостах ROS2 не нужен.
+Самодостаточные образы на базе `ros:humble-ros-base`: весь ROS2-стек RDS-2P живёт внутри контейнера, на хостах ROS2 не нужен.
 
 | Образ | Арх | Сборка | Запуск | Назначение |
 |---|---|---|---|---|
-| `rds2p/robot:humble` | arm64 | `docker/build_robot.sh` **на роботе** | `docker/run_robot.sh` | всё железо робота |
+| `rds2p/robot:humble` | arm64 | `docker/build_robot.sh` **на роботе** (CI: `NPU=0`) | `docker/run_robot.sh` | всё железо робота, **без** NPU-узлов (rkllm/rknn) — для headless/кластера |
+| `rds2p/robot-rk3588:humble` | arm64 | `docker/build_robot.sh` на роботе/CI (`NPU=1`) | `docker/run_robot.sh` | то же + `rkllm_ros` (Kev-OSM на RK NPU; vendor из `airockchip/rknn-llm`) |
 | `rds2p/desktop:humble` | amd64 | `docker/build_desktop.sh` (WSL) | `docker/run_desktop.sh` | twin-симуляция MuJoCo GUI |
 | `rds2p/web:latest` | amd64/arm64 | `docker/build_web.sh` | `docker/run_web.sh` | веб-мастер-класс «Панда» (симулятор в браузере, без ROS) |
 
@@ -120,6 +121,8 @@ docker/run_desktop.sh      # окно MuJoCo через WSLg (DISPLAY/Wayland м
 ## Robot (arm64)
 
 Любая arm64-платформа; NPU-ноды (rkllm/rknn, `/dev/rga`, `/dev/mpp_service`) рассчитаны на **RK3588**. Образ собирается **нативно на роботе** — там же и vendor RK-рантайм, и железо. ROS2 на хосте не нужен (jammy-контейнер самодостаточен, версия хост-Ubuntu любая).
+
+**CI** собирает два robot-образа (arm64, один `robot.Dockerfile`): `rds2p/robot` с `NPU=0` (headless/кластер — без `rkllm_ros`) и `rds2p/robot-rk3588` с `NPU=1` (с `rkllm_ros`; vendor RK-рантайма скачивается в prepare из `airockchip/rknn-llm` — ref закреплён в `build_for_robot.sh`, override `RKLLM_REF`). Теги: `ghcr.io/<owner>/rds-2p-software-robot[-rk3588]` → `:prerelease` (push в dev с `[prerelease]`), `:main`/`:<sha>` (после успешного Deploy на main).
 
 ### Предварительно на роботе
 1. Docker: `sudo apt-get install -y docker.io && sudo usermod -aG docker $USER` (перелогин).

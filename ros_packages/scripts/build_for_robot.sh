@@ -9,7 +9,8 @@
 #                      режимах (по умолчанию только native: модели — runtime-активы,
 #                      монтируются в /models, в контекст/образ не нужны)
 # Env для docker-режимов: IMAGE, PLATFORM (rk3588|rk3576|rk3562|rk3568|rk3588s|generic|auto),
-# ALLOW_CROSS=1, BUILD_WORKERS, PREPARE_ONLY=1 (compat).
+# ALLOW_CROSS=1, BUILD_WORKERS, PREPARE_ONLY=1 (compat), NPU=1 (prepare/docker: неполный
+# vendor RK-рантайма = ошибка, не предупреждение — для CI-сборки robot-rk3588).
 # Общая логика prepare (клоны, OnnxRuntime, twin-меши, Vosk, RNNoise-модель) едина для всех режимов.
 set -e
 
@@ -379,7 +380,7 @@ rkllm_ensure_file "lib/librknnrt.so" "examples/multimodal_model_demo/deploy/3rdp
 rkllm_ensure_file "include/rkllm.h" "rkllm-runtime/Linux/librkllm_api/include/rkllm.h" 1000 || RKLLM_OK=false
 rkllm_ensure_file "include/rknn_api.h" "examples/multimodal_model_demo/deploy/3rdparty/librknnrt/Linux/librknn_api/include/rknn_api.h" 1000 || RKLLM_OK=false
 if [ "$RKLLM_OK" != true ]; then
-    if [ "$MODE" = native ]; then
+    if [ "$MODE" = native ] || [ "${NPU:-0}" = "1" ]; then
         echo "❌ rkllm_ros: vendor-библиотеки не получены (ни GitHub, ни локальный клон)." >&2
         echo "   Задайте RKLLM_SRC=/путь/к/rknn-llm или склонируйте: git clone --depth 1 https://github.com/airockchip/rknn-llm ~/rknn-llm" >&2
         exit 1
