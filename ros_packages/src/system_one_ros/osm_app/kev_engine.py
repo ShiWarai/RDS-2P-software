@@ -1,5 +1,6 @@
 """Kev-0.8B w8a8 on RKLLM runtime 1.3.1. The pointer head stays on CPU."""
 import ctypes
+import glob
 import json
 import os
 import time
@@ -135,10 +136,10 @@ class _Callback(ctypes.Structure):
 
 class KevEngine:
     name = "kev-0.8b"
-    description = "Kev-0.8B merged into Qwen3.5-0.8B-Base, RKLLM w8a8, context 16384"
-    release_date = "2026-09-30"
+    description = "Kev-0.8B Rubot/MIREA, RKLLM w8a8, context 16384"
+    release_date = "2026-11-28"
 
-    def __init__(self, root, lib_path):
+    def __init__(self, root, lib_path, model_file=None):
         try:
             self._max_context = serving_limit()
         except LimitError as exc:
@@ -146,6 +147,21 @@ class KevEngine:
         print("kev serving max_context=%d" % self._max_context, flush=True)
         with open(os.path.join(root, "pointer.json"), encoding="utf-8") as handle:
             self._temperature_value = float(json.load(handle)["temperature"])
+
+        requested = (model_file or os.environ.get("KEV_MODEL_FILE", "")).strip()
+        if requested:
+            self._model_path = (
+                requested if os.path.isabs(requested)
+                else os.path.join(root, requested))
+        else:
+            candidates = sorted(glob.glob(os.path.join(root, "*.rkllm")))
+            if not candidates:
+                raise SystemExit(f"в {root} нет *.rkllm")
+            preferred = [p for p in candidates if "rubot" in os.path.basename(p).lower()]
+            self._model_path = (preferred or candidates)[0]
+        if not os.path.isfile(self._model_path):
+            raise SystemExit(f"нет файла модели: {self._model_path}")
+        print(f"kev model file {self._model_path}", flush=True)
         self._head = PointerHead(root)
         self._tok = Tokenizer.from_file(os.path.join(root, "tokenizer.json"))
         self._captured = {}
@@ -169,7 +185,7 @@ class KevEngine:
         self._on_result = on_result
         self._lib.rkllm_createDefaultParam.restype = _Param
         param = self._lib.rkllm_createDefaultParam()
-        param.model_path = os.path.join(root, "kev-0.8b-w8a8-opt0-ctx16384.rkllm").encode()
+        param.model_path = self._model_path.encode()
         param.max_context_len = self._max_context
         param.max_new_tokens = 0
         param.n_keep = 0

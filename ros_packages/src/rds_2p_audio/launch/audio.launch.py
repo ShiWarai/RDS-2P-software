@@ -47,6 +47,8 @@ def _opaque_audio_nodes(context, *_args, **_kwargs):
                 LaunchConfiguration("max_source_buffer_sec"), value_type=float
             ),
             "qos_depth": ParameterValue(LaunchConfiguration("qos_depth"), value_type=int),
+            "master_gain": ParameterValue(
+                LaunchConfiguration("master_gain"), value_type=float),
         }],
         emulate_tty=True,
     )
@@ -146,6 +148,11 @@ def generate_launch_description():
             "qos_depth",
             default_value="50",
             description="Очередь ROS подписчика /audio/output",
+        ),
+        DeclareLaunchArgument(
+            "master_gain",
+            default_value="2.0",
+            description="Общий гейн микшера (голос + звуки); >1 громче, tanh-лимитер",
         ),
         DeclareLaunchArgument(
             "enable_capturer",

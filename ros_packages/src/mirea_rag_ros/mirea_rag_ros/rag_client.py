@@ -128,7 +128,7 @@ OSM_YES_THRESHOLD = float(os.environ.get("OSM_YES_THRESHOLD", "0.5"))
 # достижимо). Для неизвестных моделей — OSM_MAX_STATE_CHARS.
 OSM_MAX_STATE_CHARS = int(os.environ.get("OSM_MAX_STATE_CHARS", "1400"))
 # с: максимум ждём классификатор, потом идём по RAG без gating (OSM ~1 с)
-OSM_GATE_TIMEOUT = float(os.environ.get("OSM_GATE_TIMEOUT", "3.0"))
+OSM_GATE_TIMEOUT = float(os.environ.get("OSM_GATE_TIMEOUT", "10.0"))
 
 # Потолки state в СИМВОЛАХ (серверный лимит OSM): kev-0.8b принимает до 4096
 # символов (проверено 2026-11-10); laya-multilingual — 512 токена суммарно,

@@ -266,7 +266,7 @@ def generate_launch_description():
             ),
             DeclareLaunchArgument(
                 "vad_preroll_sec",
-                default_value="1.0",
+                default_value="1.5",
                 description="Буфер (с) до старта речи: больше — не проглатывает начало слов",
             ),
             DeclareLaunchArgument(

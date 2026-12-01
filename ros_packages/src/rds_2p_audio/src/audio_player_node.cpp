@@ -69,6 +69,12 @@ public:
     preroll_ms_ = declare_parameter<double>("preroll_ms", 120.0);
     evict_sec_ = declare_parameter<double>("source_evict_sec", 5.0);
     max_buffer_sec_ = declare_parameter<double>("max_source_buffer_sec", 15.0);
+    master_gain_ = declare_parameter<double>("master_gain", 2.0);
+    if (!std::isfinite(master_gain_) || master_gain_ < 0.0) {
+      RCLCPP_ERROR(get_logger(), "master_gain должен быть >= 0, получено %.3f",
+                   master_gain_);
+      throw std::runtime_error("invalid master_gain");
+    }
     int qos_depth = declare_parameter<int>("qos_depth", 50);
 
     if (channels_ <= 0 || rate_ <= 0 || block_ms_ <= 0.0) {
@@ -143,9 +149,9 @@ public:
 
     RCLCPP_INFO(get_logger(),
                 "audio_player: sr=%d ch=%d block=%.1f ms (%u fr) latency=%.0f ms "
-                "preroll=%.0f ms idx=%d (%s) subs='%s' pull-микшер",
+                "preroll=%.0f ms idx=%d (%s) subs='%s' master_gain=%.2f pull-микшер",
                 rate_, channels_, block_ms_, frames_per_block_, latency_ms_,
-                preroll_ms_, out, info->name, topic_.c_str());
+                preroll_ms_, out, info->name, topic_.c_str(), master_gain_);
 
     // Аудио-шина /audio/output — BEST_EFFORT (издатели paroli/routine/test_speaker).
     // RELIABLE-подписка несовместима с BEST_EFFORT-издателями → сообщения не идут.
@@ -426,6 +432,16 @@ private:
         s.playing = false;
       }
     }
+
+    // Общий мастер-гейн после микширования: удваивает и голос, и WAV-эффекты.
+    // tanh — мягкий лимитер: громкость растёт, но пики не превращаются в
+    // жёсткий клип при наложении TTS + звука.
+    if (self->master_gain_ != 1.0) {
+      const float g = static_cast<float>(self->master_gain_);
+      for (size_t i = 0; i < total; ++i) {
+        out[i] = std::tanh(out[i] * g);
+      }
+    }
     return paContinue;
   }
 
@@ -441,6 +457,7 @@ private:
   size_t preroll_samples_ = 0;
   double evict_sec_ = 5.0;
   double max_buffer_sec_ = 15.0;
+  double master_gain_ = 2.0;
 
   PaStream *stream_ = nullptr;
   PaDeviceIndex output_device_ = paNoDevice;

@@ -65,7 +65,7 @@ class VadNode(Node):
         self.declare_parameter('min_silence_duration', 0.25)
         self.declare_parameter('min_speech_duration', 0.15)
         self.declare_parameter('max_speech_duration', 20.0)
-        self.declare_parameter('preroll_sec', 1.0)
+        self.declare_parameter('preroll_sec', 1.5)
         self.declare_parameter('hangover_sec', 1.0)
         self.declare_parameter('max_segment_sec', 15.0)
         self.declare_parameter('num_threads', 1)

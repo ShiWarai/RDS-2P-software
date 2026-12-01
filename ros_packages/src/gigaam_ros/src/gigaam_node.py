@@ -18,6 +18,7 @@ log-mel фреймов (≈5.02 с @16 кГц). Поэтому фраза (вы�
 """
 
 import os
+import re
 import sys
 
 # rknn_engine.py ставится рядом с этой нодой в lib/gigaam_ros.
@@ -28,6 +29,7 @@ if _HERE not in sys.path:
 import queue
 import threading
 import time
+
 
 import numpy as np
 import rclpy
@@ -57,6 +59,24 @@ from rknn_engine import (
     resolve_model_rknn,
 )
 
+_WAKE_FORMS = (
+    r'пандочк\w*?|бандочк\w*?|пандык|бандык|панда|панды|панде|панду|'
+    r'пандой|пандою|андочк\w*?|андык|анда|анды|анде|анду|андой|андою|'
+    r'банда|банды|банде|банду|бандой|бандою'
+)
+_COMMAND_STARTS = (
+    r'вста|става|лож|ляг|дай|служ|равн|отстав|кувыр|сальт|вращ|'
+    r'подключ|возьми|держи|покажи|прими|отдых|свобод|смирн|перевер|'
+    r'здоров'
+)
+_GLUED_WAKE_RE = re.compile(
+    rf'(?i)\b({_WAKE_FORMS})(?=(?:{_COMMAND_STARTS}))')
+
+
+def split_glued_wake(text: str) -> str:
+    """Вставить пробел между «панда» и командой, не удаляя ни одного слова."""
+    return _GLUED_WAKE_RE.sub(r'\1 ', text or '')
+
 
 class GigaamNode(Node):
     """ROS2 узел распознавания речи на основе GigaAM CTC (RKNN NPU)."""
@@ -78,6 +98,9 @@ class GigaamNode(Node):
         self.declare_parameter('speech_pause_tail_sec', 0.8)
         self.declare_parameter('reliable_audio', True)
         self.declare_parameter('decode_lang', 'ru+en')
+        # CTC теряет первый согласный, если фраза начинается вплотную с речью.
+        # Небольшой ведущий нулевой паддинг даёт модели контекст начала слова.
+        self.declare_parameter('leading_silence_sec', 0.2)
 
         model_path = self._param('model_path').string_value.strip()
         model_file = self._param('model_file').string_value.strip()
@@ -99,9 +122,37 @@ class GigaamNode(Node):
         self._speech_pause_tail = self._param('speech_pause_tail_sec').double_value
         if self._speech_pause_tail <= 0.0:
             self._speech_pause_tail = 0.8
+        self._leading_silence = max(
+            0.0, self._param('leading_silence_sec').double_value)
         self._speech_until = 0.0
         self._speech_pause_active = False
         self._paused_dropped = 0
+
+        # ВАЖНО: подписка создаётся ДО загрузки RKNN. VAD может отдать первую
+        # фразу, пока модель ещё грузится; без этого сообщение терялось навсегда.
+        self.sample_rate = None
+        self.channels = None
+        self.audio_queue = queue.Queue()
+        self.running = True
+        audio_qos = QoSProfile(
+            reliability=ReliabilityPolicy.RELIABLE if self._reliable_audio
+            else ReliabilityPolicy.BEST_EFFORT,
+            durability=DurabilityPolicy.VOLATILE,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=10,
+        )
+        self.audio_subscription = self.create_subscription(
+            AudioStamped, audio_topic, self.audio_callback, audio_qos)
+        sensor_qos = QoSProfile(
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+            durability=DurabilityPolicy.VOLATILE,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=10,
+        )
+        if self._speech_pause_enabled and self._speech_bus_topic:
+            self.create_subscription(
+                AudioStamped, self._speech_bus_topic,
+                self._speech_bus_callback, sensor_qos)
 
         # Путь к модели: параметр → по умолчанию share/gigaam_ros/models
         # (как у vosk: директория модели внутри пакета).
@@ -134,43 +185,12 @@ class GigaamNode(Node):
             self.get_logger().fatal(f'Ошибка загрузки модели GigaAM: {e}')
             raise
 
-        # Параметры аудио придут из первого сообщения.
-        self.sample_rate = None
-        self.channels = None
-
-        self.audio_queue = queue.Queue()
-
         self.transcription_pub = self.create_publisher(
             TranscriptionMsg, transcription_topic, 10)
 
         self._action_server = ActionServer(
             self, STT, 'listen', self.execute_callback)
 
-        # Входной аудио-QoS: приватный топик vad→gigaam несёт длинные фразы одним
-        # большим сообщением — нужен RELIABLE (ретрансляция UDP-фрагментов), иначе
-        # длинные фразы теряются. Шина речи (/audio/output) остаётся BEST_EFFORT.
-        audio_qos = QoSProfile(
-            reliability=ReliabilityPolicy.RELIABLE if self._reliable_audio
-            else ReliabilityPolicy.BEST_EFFORT,
-            durability=DurabilityPolicy.VOLATILE,
-            history=HistoryPolicy.KEEP_LAST,
-            depth=10,
-        )
-        self.audio_subscription = self.create_subscription(
-            AudioStamped, audio_topic, self.audio_callback, audio_qos)
-
-        sensor_qos = QoSProfile(
-            reliability=ReliabilityPolicy.BEST_EFFORT,
-            durability=DurabilityPolicy.VOLATILE,
-            history=HistoryPolicy.KEEP_LAST,
-            depth=10,
-        )
-        if self._speech_pause_enabled and self._speech_bus_topic:
-            self.create_subscription(
-                AudioStamped, self._speech_bus_topic,
-                self._speech_bus_callback, sensor_qos)
-
-        self.running = True
         self.recognition_thread = threading.Thread(
             target=self._recognition_thread, daemon=True)
         self.recognition_thread.start()
@@ -279,6 +299,10 @@ class GigaamNode(Node):
                 audio16 = self._resample_to_16k(np.asarray(data, dtype=np.float32), src_rate)
                 if audio16.size == 0:
                     continue
+                if self._leading_silence > 0.0:
+                    pad = np.zeros(
+                        int(round(SR * self._leading_silence)), dtype=np.float32)
+                    audio16 = np.concatenate([pad, audio16])
                 audio_duration = audio16.size / float(SR)
                 self.get_logger().debug(
                     f'фраза: {audio16.size} семплов @16k ≈ {audio_duration:.2f} с')
@@ -287,6 +311,8 @@ class GigaamNode(Node):
                 collapsed, lat = self.frontend.run_windows(self.engine, audio16)
                 transcription_time = time.time() - t0
                 text = decode_ids(collapsed, self.vocab)
+                if text:
+                    text = split_glued_wake(text)
                 self.get_logger().debug(
                     f'окон NPU: {len(lat)}, id: {len(collapsed)}, текст: {text!r}')
                 if text:

@@ -104,6 +104,13 @@ def generate_launch_description():
             "osm_max_context", default_value="2048",
             description="Потолок строки Kev (файл до 16384, ~1 MiB/токен RAM)"),
         DeclareLaunchArgument(
+            "osm_model_root",
+            default_value="/home/orangepi/models/kev-0.8b-rubot-rknn",
+            description="Каталог OSM Kev (Rubot/MIREA)"),
+        DeclareLaunchArgument(
+            "osm_model_file", default_value="",
+            description="Имя .rkllm; пусто — автоопределение в osm_model_root"),
+        DeclareLaunchArgument(
             "commands_log_level", default_value="info",
             description="Лог-уровень command_parser/unified_action_server"),
         DeclareLaunchArgument(
@@ -213,6 +220,8 @@ def generate_launch_description():
             launch_arguments={
                 "mode": "native",
                 "server_url": LaunchConfiguration("system_one_url"),
+                "model_root": LaunchConfiguration("osm_model_root"),
+                "model_file": LaunchConfiguration("osm_model_file"),
                 "max_context": LaunchConfiguration("osm_max_context"),
             }.items(),
         ),
@@ -268,6 +277,10 @@ def generate_launch_description():
                 "local_bundle_dir": bundle,
                 "local_llm_clear_kv_before_query": "false",
                 "osm_gate_enabled": "true",
+                "command_filter_enabled": "true",
+                "command_filter_config": PathJoinSubstitution([
+                    FindPackageShare("rds_2p_commands"), "config",
+                    LaunchConfiguration("osm_config")]),
             }.items(),
         ),
     ])

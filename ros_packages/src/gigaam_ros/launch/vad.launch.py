@@ -39,7 +39,7 @@ def generate_launch_description():
                               description='Минимальная длительность речи, с'),
         DeclareLaunchArgument('min_silence_duration', default_value='0.6',
                               description='Пауза (с), завершающая фразу: больше — не рвёт речь по заминкам'),
-        DeclareLaunchArgument('preroll_sec', default_value='1.0',
+        DeclareLaunchArgument('preroll_sec', default_value='1.5',
                               description='Буфер до старта речи, с: больше — не проглатывает начало слов'),
         DeclareLaunchArgument('hangover_sec', default_value='1.0',
                               description='Хвост тишины после фразы, с'),

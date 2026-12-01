@@ -120,6 +120,7 @@ class RobotRoutineHandler:
         self.node.declare_parameter("motor_states_topic", "/motors/states")
         self.node.declare_parameter("motor_config_file", "")
         self.node.declare_parameter("publish_motor_positions", True)
+        self.node.declare_parameter("motor_enable_timeout_sec", 1.0)
         self.node.declare_parameter("face_output_width", 280)
         self.node.declare_parameter("face_output_height", 240)
         self.node.declare_parameter("playback_volume_percent", 100.0)
@@ -187,6 +188,14 @@ class RobotRoutineHandler:
             10,
         )
         self._motor_states: Dict[int, tuple[bool, float]] = {}
+        self._motor_seen: set[int] = set()
+        self._motor_missing_logged = False
+        self._motor_enable_timeout = max(
+            0.0,
+            self.node.get_parameter("motor_enable_timeout_sec")
+            .get_parameter_value()
+            .double_value,
+        )
         self._motor_states_sub = self.node.create_subscription(
             MotorStates,
             self.node.get_parameter("motor_states_topic")
@@ -298,28 +307,47 @@ class RobotRoutineHandler:
 
     def _on_motor_states(self, msg: MotorStates) -> None:
         for state in msg.states:
-            self._motor_states[int(state.motor_id)] = (
+            motor_id = int(state.motor_id)
+            self._motor_seen.add(motor_id)
+            self._motor_states[motor_id] = (
                 bool(state.enabled),
                 float(state.position),
             )
 
-    def _wait_motors_enabled(self, timeout_sec: float = 3.0) -> bool:
-        deadline = time.monotonic() + max(0.0, timeout_sec)
+    def _wait_motors_enabled(self, timeout_sec: Optional[float] = None) -> bool:
+        """Ждать только моторы, которые реально публикуют /motors/states.
+
+        Один неисправный/неотвечающий привод раньше заставлял ждать все 3 с
+        на каждой команде. Теперь ждём отвечающие моторы; никогда не
+        появлявшиеся в телеметрии перечисляем один раз и не блокируем сценарий.
+        """
+        timeout = self._motor_enable_timeout if timeout_sec is None else timeout_sec
+        deadline = time.monotonic() + max(0.0, timeout)
+        # Если телеметрии ещё нет вообще — ждём весь набор, но недолго.
+        expected = set(self._motor_seen) if self._motor_seen else set(SERVO_IDS)
         while time.monotonic() < deadline:
             if all(
-                self._motor_states.get(mid, (False, 0.0))[0] for mid in SERVO_IDS
+                self._motor_states.get(mid, (False, 0.0))[0] for mid in expected
             ):
                 return True
             time.sleep(0.02)
         missing = [
             mid
-            for mid in SERVO_IDS
+            for mid in sorted(expected)
             if not self._motor_states.get(mid, (False, 0.0))[0]
         ]
-        self.node.get_logger().warn(
-            f"Моторы не подтвердили enabled в /motors/states: {missing}"
-        )
-        return False
+        never_seen = [mid for mid in SERVO_IDS if mid not in self._motor_seen]
+        if never_seen and not self._motor_missing_logged:
+            self._motor_missing_logged = True
+            self.node.get_logger().warn(
+                "Нет телеметрии /motors/states от моторов "
+                f"{never_seen} — они не участвуют в ожидании enabled"
+            )
+        if missing:
+            self.node.get_logger().warn(
+                f"Моторы не подтвердили enabled в /motors/states: {missing}"
+            )
+        return not missing
 
     def _motor_position_rad(self, motor_id: int) -> float:
         return self._motor_states.get(int(motor_id), (False, 0.0))[1]

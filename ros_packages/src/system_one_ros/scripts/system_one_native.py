@@ -15,6 +15,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import queue
 import sys
 import threading
 import time
@@ -42,7 +43,8 @@ class SystemOneNative(Node):
         super().__init__('system_one')
 
         self.declare_parameter(
-            'model_root', '/home/orangepi/models/kev-0.8b-rknn')
+            'model_root', '/home/orangepi/models/kev-0.8b-rubot-rknn')
+        self.declare_parameter('model_file', '')
         self.declare_parameter(
             'rkllm_lib', '/opt/npu/librkllmrt-1.3.1.so')
         self.declare_parameter(
@@ -65,10 +67,21 @@ class SystemOneNative(Node):
             ctypes.CDLL(rknpu_lib, mode=ctypes.RTLD_GLOBAL)
         os.environ['KEV_MAX_CONTEXT'] = str(self._max_context)
         self.get_logger().info(
-            f'загружаю Kev из {root} ({rkllm_lib}), max_context={self._max_context}')
-        self._engine = KevEngine(root, rkllm_lib)
+            f'загружаю Kev из {root}, model_file='
+            f'{self._string_param("model_file") or "auto"}, '
+            f'({rkllm_lib}), max_context={self._max_context}')
+        self._engine = KevEngine(
+            root, rkllm_lib, self._string_param('model_file') or None)
         self._known = {self._engine.name}
         self._lock = threading.Lock()
+        # FIFO-очередь: RAG и команды могут прийти одновременно, но NPU
+        # выполняет строго по одному запросу. Так второй запрос не отъедает
+        # чужой таймаут и не получает «нет ответа» из-за ожидания lock.
+        self._ask_jobs: queue.Queue = queue.Queue()
+        self._ask_worker = threading.Thread(
+            target=self._ask_worker_loop, daemon=True,
+            name='system_one_ask_worker')
+        self._ask_worker.start()
 
         self._group = ReentrantCallbackGroup()
         self.create_service(
@@ -96,10 +109,43 @@ class SystemOneNative(Node):
     ) -> Ask.Response:
         response_msg.success = False
         response_msg.http_status = 0
-        started = time.monotonic()
+        job = {
+            'request_json': request.request_json,
+            'response': response_msg,
+            'enqueued': time.monotonic(),
+            'done': threading.Event(),
+        }
+        self._ask_jobs.put(job)
+        if not job['done'].wait(timeout=120.0):
+            response_msg.http_status = 504
+            response_msg.message = 'system_one: таймаут очереди Ask'
+        return response_msg
+
+    def _ask_worker_loop(self) -> None:
+        while True:
+            job = self._ask_jobs.get()
+            try:
+                started = time.monotonic()
+                queue_wait = started - job['enqueued']
+                self._process_ask(
+                    job['request_json'], job['response'], started, queue_wait)
+            except Exception as exc:  # noqa: BLE001
+                job['response'].success = False
+                job['response'].http_status = 500
+                job['response'].message = f'{type(exc).__name__}: {exc}'[:400]
+            finally:
+                job['done'].set()
+                self._ask_jobs.task_done()
+
+    def _process_ask(
+        self, request_json: str, response_msg: Ask.Response,
+        started: float, queue_wait: float,
+    ) -> None:
+        response_msg.success = False
+        response_msg.http_status = 0
 
         try:
-            payload = json.loads(request.request_json or 'null')
+            payload = json.loads(request_json or 'null')
         except json.JSONDecodeError as exc:
             response_msg.message = f'request_json: {exc}'[:400]
             return response_msg
@@ -141,9 +187,11 @@ class SystemOneNative(Node):
         response_msg.message = 'ok'
         response_msg.http_status = 200
         response_msg.response_json = json.dumps(body, ensure_ascii=False)
-        response_msg.latency_ms = int((time.monotonic() - started) * 1000)
+        service_ms = int((time.monotonic() - started) * 1000)
+        response_msg.latency_ms = service_ms
         self.get_logger().info(
-            f'native ask за {response_msg.latency_ms} ms (tokens={tokens})')
+            f'native ask: queue={int(queue_wait * 1000)} ms, '
+            f'service={service_ms} ms (tokens={tokens})')
         return response_msg
 
 

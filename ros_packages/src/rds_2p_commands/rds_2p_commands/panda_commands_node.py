@@ -65,6 +65,20 @@ class PandaCommandsNode(Node):
         self.declare_parameter('dry_run', False)
         self.declare_parameter('post_action_cooldown_sec', 1.5)
         self.declare_parameter('interrupt_keywords', 'стоп,хватит')
+        self.declare_parameter('wake_word_required', True)
+        self.declare_parameter('osm_timeout_sec', 15.0)
+        self.declare_parameter(
+            'question_prefilter_regex',
+            r'(?i)\b(?:кто|что|где|когда|почему|зачем|как|какой|какая|какие|'
+            r'каких|сколько|расскажи|расскажите|подскажи|подскажите|чем|куда|'
+            r'откуда|чей|чья|чьи)\b')
+        # STT может съесть «панда» целиком. Тогда не отбрасываем фразу сразу,
+        # а даём OSM решить, команда это или нет (это не regex-фолбэк).
+        self.declare_parameter('wake_optional_for_commands', True)
+        # STT часто искажает/проглатывает «панда»: бандык, пандык, анда...
+        self.declare_parameter(
+            'wake_word_regex',
+            r'(?i)\b(?:пандочк\w*|бандочк\w*|пандык|бандык|панда|панды|панде|панду|пандой|пандою|андочк\w*|андык|анда|анды|анде|анду|андой|андою|банда|банды|банде|банду|бандой|бандою)')
 
         self._input_topic = self._param_str('input_topic')
         self._system_one_service = self._param_str('system_one_service')
@@ -76,6 +90,17 @@ class PandaCommandsNode(Node):
         self._say_enabled = self._param_bool('say_enabled')
         self._dry_run = self._param_bool('dry_run')
         self._cooldown_sec = max(0.0, self._param_double('post_action_cooldown_sec'))
+        self._wake_required = self._param_bool('wake_word_required')
+        self._osm_timeout = max(1.0, self._param_double('osm_timeout_sec'))
+        try:
+            self._question_re = re.compile(self._param_str('question_prefilter_regex'))
+        except re.error:
+            self._question_re = re.compile(r'(?i)\bкто\b')
+        self._wake_optional = self._param_bool('wake_optional_for_commands')
+        try:
+            self._wake_re = re.compile(self._param_str('wake_word_regex'))
+        except re.error:
+            self._wake_re = re.compile(r'(?i)\b(?:панд|банд)\w*')
         self._interrupt_keywords = [
             item.strip().lower()
             for item in self._param_str('interrupt_keywords').split(',')
@@ -110,6 +135,12 @@ class PandaCommandsNode(Node):
         self._active_goal_handle: Any = None
         self._pending_timers: set = set()
         self._cooldown_until = 0.0
+        # Первая команда может прийти раньше, чем Kev поднимет /system_one/ask.
+        self._pending_text: str | None = None
+        self._pending_since = 0.0
+        self._ask_future: Any = None
+        self._ask_timer: Any = None
+        self.create_timer(0.5, self._process_pending_command)
 
         question_count = sum(
             1 for node in self._scenario.get('then', [])
@@ -151,22 +182,85 @@ class PandaCommandsNode(Node):
         self.get_logger().info(f'Сценарий загружен из {path}')
         return document
 
+    def _normalize_command_text(self, text: str) -> str:
+        """Убрать обращение и типичные артефакты STT перед классификацией."""
+        text = re.sub(r"\s+", " ", text or "").strip()
+        # GigaAM часто слышит «вставай» без первого «в».
+        text = re.sub(r"(?i)\bставай\b", "вставай", text)
+        return text.strip(" \t,.;:!?—–-")
+
+    def _extract_wake_and_command(self, text: str) -> tuple[bool, str]:
+        """Вернуть (есть_обращение, текст_без_удаления_слов).
+
+        Обращение НЕ вырезается: OSM обучен на естественных фразах вида
+        «панда встань». Если STT слил «пандавстань», вставляем только пробел.
+        """
+        found = bool(self._wake_re.search(text))
+        text = re.sub(
+            r"(?i)\b(пандочк\w*?|бандочк\w*?|пандык|бандык|панда|панды|"
+            r"панде|панду|пандой|пандою|андочк\w*?|андык|анда|анды|анде|"
+            r"анду|андой|андою|банда|банды|банде|банду|бандой|бандою)"
+            r"(?=(?:вста|става|лож|ляг|дай|служ|равн|отстав|кувыр|сальт|"
+            r"вращ|подключ|возьми|держи|покажи|прими|отдых|свобод|смирн|"
+            r"перевер|здоров))",
+            r"\1 ", text)
+        return found, self._normalize_command_text(text)
+
     def _on_transcription(self, msg: Transcription) -> None:
-        text = (msg.text or '').strip()
-        if not text:
+        raw = re.sub(r"\s+", " ", (msg.text or "")).strip()
+        if not raw:
+            return
+        self.get_logger().info(f"Получена транскрипция: «{raw}»")
+
+        # Прерывание («стоп», «хватит») должно работать и без имени: это
+        # аварийная команда, а не обычный сценарий.
+        if self._busy:
+            if self._is_interrupt(raw):
+                self._interrupt(raw)
+                return
+            self.get_logger().info('Пропуск: выполняется сценарий')
             return
 
-        if self._busy:
-            if self._is_interrupt(text):
-                self._interrupt(text)
-            else:
-                self.get_logger().info('Пропуск: выполняется сценарий')
+        found, text = self._extract_wake_and_command(raw)
+        if self._wake_required and not found:
+            if not self._wake_optional:
+                self.get_logger().info(
+                    f"Пропуск: нет обращения «панда/банда» — «{raw}»")
+                return
+            self.get_logger().info(
+                f"Обращение не найдено — проверяю через OSM: «{raw}»")
+        if not text:
+            self.get_logger().info(f"Пропуск: только обращение — «{raw}»")
+            return
+        if found:
+            bare = self._wake_re.sub("", text)
+            bare = bare.strip(" \t,.;:!?—–-")
+            if not bare:
+                self.get_logger().info(f"Пропуск: только обращение — «{raw}»")
+                return
+
+        # Вопросы обрабатывает RAG. Без этого panda_commands и RAG одновременно
+        # зовут OSM, сериализуются на NPU и RAG-гат ловит таймаут.
+        if self._question_re.search(text):
+            self.get_logger().info(
+                f"Похоже на вопрос — оставляю RAG, не зову OSM: «{text}»")
             return
 
         if time.monotonic() < self._cooldown_until:
             self.get_logger().info('Пропуск: пауза после сценария')
             return
 
+        if text != raw:
+            self.get_logger().info(f"Команда (текст сохранён): «{text}»")
+        if not self._ask_client.service_is_ready():
+            self._pending_text = text
+            self._pending_since = time.monotonic()
+            self.get_logger().info(
+                "OSM ещё грузится — отложил команду до появления сервиса")
+            return
+        self._start_command(text)
+
+    def _start_command(self, text: str) -> None:
         self._busy = True
         self._generation += 1
         generation = self._generation
@@ -174,6 +268,23 @@ class PandaCommandsNode(Node):
             self._scenario.get('then', []), text, generation, 0,
             lambda: self._finish(generation),
         )
+
+    def _process_pending_command(self) -> None:
+        text = self._pending_text
+        if not text or self._busy:
+            return
+        if time.monotonic() < self._cooldown_until:
+            return
+        if not self._ask_client.service_is_ready():
+            if time.monotonic() - self._pending_since > 60.0:
+                self._pending_text = None
+                self.get_logger().warn(
+                    "OSM не появился за 60 с — отложенная команда отброшена")
+            return
+        self._pending_text = None
+        self.get_logger().info(
+            f"OSM готов — выполняю отложенную команду «{text}»")
+        self._start_command(text)
 
     def _finish(self, generation: int) -> None:
         if generation != self._generation:
@@ -528,15 +639,52 @@ class PandaCommandsNode(Node):
         request.request_json = json.dumps(payload, ensure_ascii=False)
         self.get_logger().info(f'Классификация {qid}: {state_text!r}')
         future = self._ask_client.call_async(request)
+        # Держим ссылку: иначе future/колбэк может быть потерян, и _busy
+        # останется навсегда (именно это давало «выполняется сценарий»).
+        self._ask_future = future
         future.add_done_callback(
             lambda result: self._on_question_response(
                 result, node, qid, labels, state_text, generation, next_node))
+
+        def _ask_timeout() -> None:
+            if self._ask_future is not future:
+                return
+            self._ask_future = None
+            if self._ask_timer is not None:
+                try:
+                    self._ask_timer.cancel()
+                    self.destroy_timer(self._ask_timer)
+                except Exception:  # noqa: BLE001
+                    pass
+                self._ask_timer = None
+            self.get_logger().error(
+                f'{qid}: OSM не ответил за {self._osm_timeout:.0f} с — '
+                'завершаю шаг без команды')
+            next_node()
+
+        if self._ask_timer is not None:
+            try:
+                self._ask_timer.cancel()
+                self.destroy_timer(self._ask_timer)
+            except Exception:  # noqa: BLE001
+                pass
+        self._ask_timer = self.create_timer(self._osm_timeout, _ask_timeout)
 
     def _on_question_response(
         self, future: Any, node: dict[str, Any], qid: str,
         labels: dict[str, dict[str, Any]], state_text: str, generation: int,
         next_node: Callable[[], None],
     ) -> None:
+        if self._ask_future is not future:
+            return
+        self._ask_future = None
+        if self._ask_timer is not None:
+            try:
+                self._ask_timer.cancel()
+                self.destroy_timer(self._ask_timer)
+            except Exception:  # noqa: BLE001
+                pass
+            self._ask_timer = None
         if generation != self._generation:
             return
         try:

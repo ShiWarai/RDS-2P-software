@@ -27,7 +27,7 @@ then:
       # Отдельная метка «Встать»: иначе Kev путает «вставай» с «Не команда».
       - id: stand_up
         name: Встать
-        examples: ["вставай", "встань", "встать", "марш"]
+        examples: ["вставай", "ставай", "встань", "встать", "марш"]
         then:
           - {kind: command, command: dismiss, label: "встать"}
       - id: dismiss
@@ -37,7 +37,7 @@ then:
           - {kind: command, command: dismiss, label: "отставить"}
       - id: lie_down
         name: Лежать
-        examples: ["лежать", "ложись", "ляг"]
+        examples: ["лежать", "полежать", "можешь полежать", "ложись", "ляг"]
         then:
           - {kind: command, command: lie_down, label: "лежать"}
       - id: rotate

@@ -30,14 +30,18 @@ uint32 latency_ms
 
 | Параметр | По умолчанию |
 |----------|--------------|
-| `model_root` | `/home/orangepi/models/kev-0.8b-rknn` |
+| `model_root` | `/home/orangepi/models/kev-0.8b-rubot-rknn` |
+| `model_file` | пусто → первый `*rubot*.rkllm` в `model_root` |
 | `rkllm_lib` | `/opt/npu/librkllmrt-1.3.1.so` |
 | `rknpu_lib` | `/opt/npu/librknnrt-2.3.2.so` |
 | `model` | `kev-0.8b` |
 | `max_context` | `2048` (файл до 16384, ~1 MiB/токен RAM) |
 
-Нужен `kev-0.8b-w8a8-opt0-ctx16384.rkllm` (HF `ShiWarai/kev-0.8b-rknn`), `tokenizer.json`,
-`pointer.json`, `q_weight.npy`, `q_bias.npy`, `k_weight.npy`, `k_bias.npy`.
+Активная модель — **`kev-0.8b-rubot-mirea-w8a8-opt0-ctx16384.rkllm`**
+(HF `ShiWarai/kev-0.8b-rubot-rknn`: русские команды робота + MIREA RAG gate).
+Нужны также `tokenizer.json`, `pointer.json`, `q_weight.npy`, `q_bias.npy`,
+`k_weight.npy`, `k_bias.npy`. Старую `kev-0.8b-rknn` можно запустить через
+`model_root:=/home/orangepi/models/kev-0.8b-rknn`.
 
 Сборка и запуск:
 

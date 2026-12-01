@@ -27,8 +27,12 @@ def generate_launch_description():
             'mode', default_value='native',
             description='native — Kev в ROS 2 ноде; http — клиент контейнера'),
         DeclareLaunchArgument(
-            'model_root', default_value='/home/orangepi/models/kev-0.8b-rknn',
-            description='Каталог Kev для native'),
+            'model_root',
+            default_value='/home/orangepi/models/kev-0.8b-rubot-rknn',
+            description='Каталог Kev Rubot/MIREA для native'),
+        DeclareLaunchArgument(
+            'model_file', default_value='',
+            description='Имя .rkllm; пусто — автоопределение в model_root'),
         DeclareLaunchArgument(
             'rkllm_lib', default_value='/opt/npu/librkllmrt-1.3.1.so'),
         DeclareLaunchArgument(
@@ -101,6 +105,7 @@ def generate_launch_description():
         launch_arguments={
             'mode': LaunchConfiguration('mode'),
             'model_root': LaunchConfiguration('model_root'),
+            'model_file': LaunchConfiguration('model_file'),
             'rkllm_lib': LaunchConfiguration('rkllm_lib'),
             'rknpu_lib': LaunchConfiguration('rknpu_lib'),
             'max_context': LaunchConfiguration('max_context'),

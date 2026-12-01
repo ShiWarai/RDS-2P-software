@@ -58,6 +58,8 @@ def generate_launch_description():
     filler_text = LaunchConfiguration("filler_text")
     warmup_on_start = LaunchConfiguration("warmup_on_start")
     osm_gate_enabled = LaunchConfiguration("osm_gate_enabled")
+    command_filter_enabled = LaunchConfiguration("command_filter_enabled")
+    command_filter_config = LaunchConfiguration("command_filter_config")
 
     return LaunchDescription([
         DeclareLaunchArgument("transcription_topic",
@@ -78,7 +80,7 @@ def generate_launch_description():
             "local_osm_service_type", default_value="auto",
             description="auto | ask | systemone"),
         DeclareLaunchArgument("local_osm_model", default_value="kev-0.8b"),
-        DeclareLaunchArgument("local_osm_timeout", default_value="5.0"),
+        DeclareLaunchArgument("local_osm_timeout", default_value="10.0"),
         DeclareLaunchArgument("local_osm_max_state_chars", default_value="0",
                               description="0 — потолок по модели"),
         DeclareLaunchArgument("local_llm_action",
@@ -115,12 +117,20 @@ def generate_launch_description():
             "osm_gate_enabled", default_value="true",
             description="true — OSM-гат «это про МИРЭА?»; false — быстрый путь "
                         "по уверенности локального поиска"),
+        DeclareLaunchArgument(
+            "command_filter_enabled", default_value="true",
+            description="Не отвечать RAG-ом на фразы команд Панды"),
+        DeclareLaunchArgument(
+            "command_filter_config", default_value="",
+            description="YAML с options[].examples; пусто — panda_commands.yaml "
+                        "из share/rds_2p_commands"),
 
         Node(
             package="mirea_rag_ros",
             executable="mirea_rag_node",
             name="mirea_rag",
             output="screen",
+            emulate_tty=True,
             additional_env={
                 "MIREA_RAG_ENV": env_file,
                 "MIREA_RAG_BUNDLE": bundle,
@@ -160,6 +170,9 @@ def generate_launch_description():
                     warmup_on_start, value_type=bool),
                 "osm_gate_enabled": ParameterValue(
                     osm_gate_enabled, value_type=bool),
+                "command_filter_enabled": ParameterValue(
+                    command_filter_enabled, value_type=bool),
+                "command_filter_config": command_filter_config,
             }],
         ),
     ])

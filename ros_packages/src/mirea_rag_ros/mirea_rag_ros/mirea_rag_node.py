@@ -26,9 +26,12 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
+
+import yaml
 
 from .env import load_env
 
@@ -183,6 +186,9 @@ class MireaRagNode(Node):
         self.declare_parameter("warmup_on_start", True)
         self.declare_parameter("warmup_search", True)
         self.declare_parameter("warmup_llm", True)
+        # Ждать ли CPU-загрузку поиска перед объявлением готовности.
+        # false — команды/LLM готовы сразу, поиск догружается в фоне.
+        self.declare_parameter("warmup_wait_search", False)
         # Готовность: панда-звук (или фраза), когда прогрев закончен.
         self.declare_parameter("announce_ready", True)
         self.declare_parameter(
@@ -191,15 +197,17 @@ class MireaRagNode(Node):
         self.declare_parameter("ready_phrase", "Я готов.")
         # Реагируем только на обращение по имени (STT путает «панда/банда»).
         self.declare_parameter("wake_word_required", True)
+        # Не отвечать RAG-ом на фразы, которые являются командами Панды.
+        self.declare_parameter("command_filter_enabled", True)
+        self.declare_parameter("command_filter_config", "")
         self.declare_parameter("force_rag", False)
         # OSM-гат «это про МИРЭА?» стоит 1.5–2.5 с. Для wake-word фраз он не нужен:
         # роль гата играет уверенность локального поиска.
         self.declare_parameter("osm_gate_enabled", True)
         self.declare_parameter(
             "wake_word_regex",
-            r"(?i)\b(?:панда|панды|панде|панду|пандой|пандою|"
-            r"пандочк\w*|банда|банды|банде|банду|бандой|бандою|"
-            r"бандочк\w*)\b")
+            # STT часто искажает «панда»: бандык, пандык, анда...
+            r"(?i)\b(?:пандочк\w*|бандочк\w*|пандык|бандык|панда|панды|панде|панду|пандой|пандою|андочк\w*|андык|анда|анды|анде|анду|андой|андою|банда|банды|банде|банду|бандой|бандою)")
         self.declare_parameter(
             "forget_regex",
             r"(?i)\b(?:забудь|забудьте|сбрось(?:те)? историю|"
@@ -255,6 +263,8 @@ class MireaRagNode(Node):
                                .get_parameter_value().bool_value)
         self._warmup_llm = (self.get_parameter("warmup_llm")
                             .get_parameter_value().bool_value)
+        self._warmup_wait_search = (self.get_parameter("warmup_wait_search")
+                                    .get_parameter_value().bool_value)
         self._announce_ready = (self.get_parameter("announce_ready")
                                 .get_parameter_value().bool_value)
         self._ready_sound = (self.get_parameter("ready_sound")
@@ -283,6 +293,11 @@ class MireaRagNode(Node):
             self._forget_re = re.compile(forget_regex)
         except re.error:
             self._forget_re = re.compile(r"(?i)\bзабудь(?:те)?\b")
+
+        self._command_phrases = self._load_command_phrases()
+        if self._command_phrases:
+            self.get_logger().info(
+                f"фильтр команд RAG: {len(self._command_phrases)} фраз")
 
         self._backend_name = (
             self.get_parameter("backend").get_parameter_value().string_value
@@ -376,20 +391,57 @@ class MireaRagNode(Node):
             f"поточный TTS: {'вкл' if self._stream_tts else 'выкл'} "
             f"(кусок от {self._min_chunk} симв., таймаут озвучки "
             f"{self._speak_timeout:.0f} с)")
+        self._warmup_t0 = time.monotonic()
         if self._warmup_enabled:
             threading.Thread(
                 target=self._warmup_models, daemon=True,
                 name="mirea_rag_warmup").start()
 
+    def _warmup_info(self, message: str) -> None:
+        """Ярко-зелёный этап прогрева (в лог-файле остаётся обычный INFO)."""
+        line = f"[ПРОГРЕВ] {message}"
+        if sys.stdout.isatty():
+            line = f"\033[1;32m{line}\033[0m"
+        self.get_logger().info(line)
+
     def _warmup_models(self) -> None:
-        """Заранее загрузить/прогреть поиск и LLM, чтобы первый вопрос не ждал."""
+        """Параллельно прогреть поиск и последовательно OSM → LLM.
+
+        Поиск (SentenceTransformer/BM25) — самый долгий CPU-этап; он стартует
+        сразу и не держит OSM/LLM. Готовность объявляется после OSM и LLM;
+        если поиск ещё грузится, он догружается в фоне.
+        """
+        old_nice = None
         try:
             # Тяжёлый CPU-прогрев эмбеддера не должен душить команды/GigaAM.
-            os.nice(10)
+            old_nice = os.nice(10)
         except Exception:  # noqa: BLE001
             pass
+
+        search_done = threading.Event()
+        search_error: list[str] = []
+        if self._warmup_search and hasattr(self._backend, "warmup_search"):
+            self._warmup_info("RAG-поиск: запуск в фоне")
+
+            def _warm_search() -> None:
+                t0 = time.monotonic()
+                try:
+                    self._backend.warmup_search()
+                    self._warmup_info(
+                        f"RAG-поиск готов за {time.monotonic() - t0:.1f} с")
+                except Exception as e:  # noqa: BLE001
+                    search_error.append(str(e))
+                    self.get_logger().warn(
+                        f"прогрев RAG-поиска не удался: {e}")
+                finally:
+                    search_done.set()
+
+            threading.Thread(
+                target=_warm_search, daemon=True,
+                name="mirea_rag_warm_search").start()
+
         if getattr(self._backend, "osm_enabled", False):
-            self.get_logger().info("прогрев: OSM...")
+            self._warmup_info("OSM: ожидание сервиса...")
             try:
                 # Native system_one грузит Kev ~10 с; не сдаёмся через 5 с.
                 ready = True
@@ -401,35 +453,18 @@ class MireaRagNode(Node):
                             break
                         time.sleep(0.5)
                 if ready:
+                    self._warmup_info("OSM: сервис готов, первый запрос")
                     self._backend.osm_classify("привет", 5.0)
-                    self.get_logger().info("прогрев: OSM готов")
+                    self._warmup_info(
+                        f"OSM готов за {time.monotonic() - self._warmup_t0:.1f} с")
                 else:
-                    self.get_logger().warn("прогрев OSM: сервис не появился за 45 с")
+                    self.get_logger().warn(
+                        "прогрев OSM: сервис не появился за 45 с")
             except Exception as e:  # noqa: BLE001
                 self.get_logger().warn(f"прогрев OSM не удался: {e}")
-        if self._warmup_search and hasattr(self._backend, "warmup_search"):
-            self.get_logger().info("прогрев: RAG-поиск...")
-            search_done = threading.Event()
 
-            def _warm_search() -> None:
-                try:
-                    self._backend.warmup_search()
-                    self.get_logger().info("прогрев: RAG-поиск готов")
-                except Exception as e:  # noqa: BLE001
-                    self.get_logger().warn(f"прогрев RAG-поиска не удался: {e}")
-                finally:
-                    search_done.set()
-
-            threading.Thread(
-                target=_warm_search, daemon=True, name="mirea_rag_warm_search"
-            ).start()
-            if not search_done.wait(timeout=30.0):
-                # Не держим готовность заложником тяжёлого импорта CPU.
-                self.get_logger().warn(
-                    "прогрев RAG-поиска идёт >30 с (CPU/диск); готовность объявляю, "
-                    "поиск догрузится в фоне")
         if self._warmup_llm and hasattr(self._backend, "warmup_llm"):
-            self.get_logger().info("прогрев: LLM...")
+            self._warmup_info("LLM: прогрев...")
             try:
                 # rkllm грузит модель ~10 с и только потом поднимает
                 # action-сервер; не сдаёмся через 5 с.
@@ -442,26 +477,107 @@ class MireaRagNode(Node):
                             break
                 if ready:
                     self._backend.warmup_llm()
-                    self.get_logger().info("прогрев: LLM готов")
+                    self._warmup_info(
+                        f"LLM готов за {time.monotonic() - self._warmup_t0:.1f} с")
                 else:
                     self.get_logger().warn(
                         "прогрев LLM: сервер не появился за 45 с")
             except Exception as e:  # noqa: BLE001
                 self.get_logger().warn(f"прогрев LLM не удался: {e}")
-        if self._announce_ready:
-            self._announce_ready_now()
+
+        if self._warmup_search and hasattr(self._backend, "warmup_search"):
+            # Поиск стартовал в начале функции. Ждём его только если явно
+            # попросили; иначе команды и LLM готовы, а поиск догружается.
+            if search_error:
+                self.get_logger().warn(
+                    f"RAG-поиск будет недоступен до перезапуска: {search_error[0]}")
+            elif not search_done.is_set():
+                if self._warmup_wait_search:
+                    remaining = max(0.0, 30.0 - (
+                        time.monotonic() - self._warmup_t0))
+                    if not search_done.wait(timeout=remaining):
+                        self.get_logger().warn(
+                            "прогрев RAG-поиска идёт >30 с (CPU/диск); "
+                            "готовность объявляю, поиск догрузится в фоне")
+                else:
+                    self._warmup_info(
+                        "RAG-поиск ещё грузится; готовность не ждёт его")
+
         self._warming = False
         pending = self._pending_text
         self._pending_text = None
-        self.get_logger().info("прогрев моделей завершён")
-        if pending:
+        self._warmup_info(
+            f"модели готовы за {time.monotonic() - self._warmup_t0:.1f} с")
+        if self._announce_ready:
+            self._announce_ready_now()
+        if old_nice is not None:
             try:
-                os.nice(-10)
+                os.nice(old_nice - os.nice(0))
             except Exception:  # noqa: BLE001
                 pass
+        if pending:
             self.get_logger().info(
                 f"прогрев моделей: обрабатываю отложенную фразу «{pending}»")
             self._handle_text(pending)
+
+    @staticmethod
+    def _phrase_key(text: str) -> str:
+        text = re.sub(r"[\W_]+", " ", (text or "").lower(), flags=re.UNICODE)
+        return re.sub(r"\s+", " ", text).strip()
+
+    def _load_command_phrases(self) -> set[str]:
+        if not self.get_parameter("command_filter_enabled").value:
+            return set()
+        raw = (self.get_parameter("command_filter_config")
+               .get_parameter_value().string_value or "").strip()
+        paths = []
+        if raw:
+            paths.append(Path(raw).expanduser())
+        try:
+            from ament_index_python.packages import get_package_share_directory
+            paths.append(
+                Path(get_package_share_directory("rds_2p_commands"))
+                / "config" / "panda_commands.yaml")
+        except Exception:  # noqa: BLE001
+            pass
+        for path in paths:
+            try:
+                if not path.is_file():
+                    continue
+                doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            except Exception as e:  # noqa: BLE001
+                self.get_logger().warn(
+                    f"фильтр команд: не прочитан {path}: {e}")
+                continue
+            phrases: set[str] = set()
+
+            def walk(node) -> None:
+                if isinstance(node, dict):
+                    if node.get("kind") == "question":
+                        for option in node.get("options") or []:
+                            if not isinstance(option, dict):
+                                continue
+                            for item in option.get("examples") or []:
+                                key = self._phrase_key(str(item))
+                                if key:
+                                    phrases.add(key)
+                    for value in node.values():
+                        walk(value)
+                elif isinstance(node, list):
+                    for value in node:
+                        walk(value)
+
+            walk(doc)
+            if phrases:
+                return phrases
+        return set()
+
+    def _is_command_phrase(self, text: str) -> bool:
+        if not self._command_phrases:
+            return False
+        key = self._phrase_key(text)
+        key = re.sub(r"\bставай\b", "вставай", key)
+        return key in self._command_phrases
 
     # --- приём транскрипции ------------------------------------------------
     @staticmethod
@@ -542,6 +658,10 @@ class MireaRagNode(Node):
             return
         bare = re.sub(r"\s+", " ", self._wake_re.sub("", question))
         bare = bare.strip(" \t,.;:!?—–-")
+        if self._is_command_phrase(bare):
+            self.get_logger().info(
+                f"пропуск: это команда Панды, RAG не отвечает — «{bare}»")
+            return
         if not bare:
             self.get_logger().info(f"обращение без вопроса: «{text}»")
             self._busy = True
@@ -561,25 +681,34 @@ class MireaRagNode(Node):
             self.get_logger().error(f"ошибка обработки «{text}»: {e}")
 
     def _announce_ready_now(self) -> None:
-        """Сказать/проиграть «готов» после прогрева, не занимая LLM."""
+        """Запустить «готов» в фоне, не задерживая готовность пайплайна."""
         path = self._ready_sound
         if path and os.path.isfile(path) and shutil.which("ros2"):
-            try:
-                self.get_logger().info(f"готовность: звук {path}")
-                proc = subprocess.Popen(
-                    ["ros2", "run", "rds_2p_audio", "music_player.py", path,
-                     "--gain", f"{self._ready_sound_gain:g}"],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    env=os.environ.copy())
-                proc.wait(timeout=8.0)
-                if proc.returncode == 0:
-                    return
-                self.get_logger().warn(
-                    f"готовность: music_player вернул {proc.returncode}")
-            except Exception as e:  # noqa: BLE001
-                self.get_logger().warn(f"готовность: звук не проигран: {e}")
+            self._warmup_info(f"готовность: звук {path}")
+
+            def _play_ready() -> None:
+                try:
+                    proc = subprocess.Popen(
+                        ["ros2", "run", "rds_2p_audio", "music_player.py", path,
+                         "--gain", f"{self._ready_sound_gain:g}"],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        env=os.environ.copy())
+                    code = proc.wait(timeout=15.0)
+                    if code != 0:
+                        self.get_logger().warn(
+                            f"готовность: music_player вернул {code}")
+                except Exception as e:  # noqa: BLE001
+                    self.get_logger().warn(
+                        f"готовность: звук не проигран: {e}")
+
+            threading.Thread(
+                target=_play_ready, daemon=True,
+                name="mirea_rag_ready_sound").start()
+            return
         if self._ready_phrase:
-            self._speak_chunk(self._ready_phrase)
+            threading.Thread(
+                target=self._speak_chunk, args=(self._ready_phrase,),
+                daemon=True, name="mirea_rag_ready_phrase").start()
 
     def _start_filler(self, done: threading.Event) -> None:
         """Сказать короткое «Хм...» и не ждать его — LLM считается параллельно."""
