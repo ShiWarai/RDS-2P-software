@@ -18,6 +18,30 @@ RUN apt-get update \
     || echo "ros-humble-orbbec-camera недоступен в apt — пробуем собрать из исходников"
 RUN rm -rf /var/lib/apt/lists/*
 
+# pip-deps стейдит build_for_robot.sh (только requirements+constraints): pip-слой
+# не зависит от всего ros_packages — коммиты кода не перекачивают torch/mujoco/onnxruntime.
+COPY pip-deps /opt/rds2p/pip-deps
+
+# Runtime-pip: единственный источник зависимостей — requirements каждого пакета
+# (rds_2p_inference/requirements.txt — runtime-подмножество; тренировочный флот
+# flax/brax/jax вынесен в requirements-train.txt и в образ не идёт).
+# numpy<=1.26.4 (rknn-toolkit2) задаётся общим constraints.txt, в т.ч. для
+# внешнего vosk_ros.
+RUN python3 -m pip install --no-cache-dir \
+      -c /opt/rds2p/pip-deps/constraints.txt \
+      -r /opt/rds2p/pip-deps/requirements-vosk_ros.txt \
+      -r /opt/rds2p/pip-deps/requirements-rds_2p_telegram_bot.txt \
+      -r /opt/rds2p/pip-deps/requirements-rds_2p_inference.txt \
+      -r /opt/rds2p/pip-deps/requirements-rds_2p_joystick.txt \
+      -r /opt/rds2p/pip-deps/requirements-rds_2p_vision.txt \
+      -r /opt/rds2p/pip-deps/requirements-system_one_ros.txt
+
+# gigaam_ros — отдельным pip-вызовом: его requirements подключают CPU-индекс
+# PyTorch, чтобы не тянуть CUDA/nvidia-*; остальные пакеты этот индекс не видят.
+RUN python3 -m pip install --no-cache-dir \
+      -c /opt/rds2p/pip-deps/constraints.txt \
+      -r /opt/rds2p/pip-deps/requirements-gigaam_ros.txt
+
 COPY ros_packages /opt/rds2p/ros-ws
 
 # onnxruntime SDK кладёт в контекст prepare (docker/build_robot.sh ->
@@ -70,28 +94,6 @@ RUN set -eux; \
         make install; \
       fi; \
     fi
-
-# Runtime-pip: единственный источник зависимостей — requirements каждого пакета
-# (rds_2p_inference/requirements.txt — runtime-подмножество; тренировочный флот
-# flax/brax/jax вынесен в requirements-train.txt и в образ не идёт).
-# numpy<=1.26.4 (rknn-toolkit2) задаётся общим constraints.txt, в т.ч. для
-# внешнего vosk_ros.
-RUN cd /opt/rds2p/ros-ws \
-    && python3 -m pip install --no-cache-dir \
-         -c constraints.txt \
-         -r src/vosk_ros/requirements.txt \
-         -r src/rds_2p_telegram_bot/requirements.txt \
-         -r src/rds_2p_inference/requirements.txt \
-         -r src/rds_2p_joystick/requirements.txt \
-         -r src/rds_2p_vision/requirements.txt \
-         -r src/system_one_ros/requirements.txt
-
-# gigaam_ros — отдельным pip-вызовом: его requirements подключают CPU-индекс
-# PyTorch, чтобы не тянуть CUDA/nvidia-*; остальные пакеты этот индекс не видят.
-RUN cd /opt/rds2p/ros-ws \
-    && python3 -m pip install --no-cache-dir \
-         -c constraints.txt \
-         -r src/gigaam_ros/requirements.txt
 
 # Колонки colcon: на 2GB SBC 4 компилятора параллельно вызывают OOM — build_robot.sh
 # считает значение по MemTotal. Ручной override: --build-arg BUILD_WORKERS=N.

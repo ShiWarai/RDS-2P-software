@@ -12,6 +12,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libxxf86vm-dev libxcursor-dev libxinerama-dev libxkbcommon-dev \
     && rm -rf /var/lib/apt/lists/*
 
+# pip-deps стейдит build_for_desktop.sh (только requirements+constraints): pip-слой
+# не зависит от всего ros_packages — коммиты кода не перекачивают torch/mujoco/onnxruntime.
+COPY pip-deps /opt/rds2p/pip-deps
+
+# Runtime-pip: единственный источник зависимостей — requirements каждого пакета
+# (rds_2p_inference/requirements.txt — runtime-подмножество, train-флот во flax/brax
+# вынесен в requirements-train.txt). rds_2p_joystick/ds4drv не берём: джойстик —
+# только на роботе. gigaam_ros не берём: пакет нужен только на роботе (RKNN NPU).
+# vosk_ros/paroli_ros не собираем: интерфейсы (Transcription/STT/Speak) уже в
+# rds_2p_audio, а сами движки работают на роботе (Vosk STT, Paroli TTS на NPU).
+# numpy<=1.26.4 задаётся общим constraints.txt.
+RUN python3 -m pip install --no-cache-dir \
+      -c /opt/rds2p/pip-deps/constraints.txt \
+      -r /opt/rds2p/pip-deps/requirements-rds_2p_telegram_bot.txt \
+      -r /opt/rds2p/pip-deps/requirements-rds_2p_inference.txt \
+      -r /opt/rds2p/pip-deps/requirements-rds_2p_vision.txt
+
 COPY ros_packages /opt/rds2p/ros-ws
 
 # onnxruntime SDK кладёт в контекст prepare (docker/build_desktop.sh ->
@@ -48,20 +65,6 @@ RUN set -eux; \
       make -j"$(nproc)"; \
       make install; \
     fi
-
-# Runtime-pip: единственный источник зависимостей — requirements каждого пакета
-# (rds_2p_inference/requirements.txt — runtime-подмножество, train-флот во flax/brax
-# вынесен в requirements-train.txt). rds_2p_joystick/ds4drv не берём: джойстик —
-# только на роботе. gigaam_ros не берём: пакет нужен только на роботе (RKNN NPU).
-# vosk_ros/paroli_ros не собираем: интерфейсы (Transcription/STT/Speak) уже в
-# rds_2p_audio, а сами движки работают на роботе (Vosk STT, Paroli TTS на NPU).
-# numpy<=1.26.4 задаётся общим constraints.txt.
-RUN cd /opt/rds2p/ros-ws \
-    && python3 -m pip install --no-cache-dir \
-         -c constraints.txt \
-         -r src/rds_2p_telegram_bot/requirements.txt \
-         -r src/rds_2p_inference/requirements.txt \
-         -r src/rds_2p_vision/requirements.txt
 
 RUN mkdir -p /opt/rds2p/ros-ws/deps/mujoco_playground; \
     if [ -z "$(ls -A /opt/rds2p/ros-ws/deps/mujoco_playground)" ]; then \

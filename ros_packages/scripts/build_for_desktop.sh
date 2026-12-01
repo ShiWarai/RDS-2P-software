@@ -94,6 +94,17 @@ echo "📦 Устанавливаем зависимости..."
 # Проверяем и подгружаем OnnxRuntime (единая логика — fetch_onnxruntime.sh)
 bash "$SCRIPT_DIR/fetch_onnxruntime.sh"
 
+# pip-deps: pip-слой Dockerfile зависит только от requirements+constraints
+# (стейдятся в корень контекста), а не от всего ros_packages — коммиты кода
+# не инвалидируют тяжёлый pip-слой (torch/mujoco/onnxruntime).
+PIPDEPS_DIR="$ROOT_DIR/pip-deps"
+mkdir -p "$PIPDEPS_DIR"
+cp -f constraints.txt "$PIPDEPS_DIR/constraints.txt"
+for pkg in rds_2p_telegram_bot rds_2p_inference rds_2p_vision; do
+    cp -f "src/$pkg/requirements.txt" "$PIPDEPS_DIR/requirements-$pkg.txt"
+done
+echo "📦 pip-deps: $PIPDEPS_DIR"
+
 # Скачиваем FTServoLibrary если его нет или папка пустая
 FTSERVO_LIB_PATH="src/ftservo_ros/library/FTServoLibrary"
 if [ ! -d "$FTSERVO_LIB_PATH" ] || [ -z "$(ls -A "$FTSERVO_LIB_PATH" 2>/dev/null)" ]; then

@@ -45,6 +45,8 @@ ros_packages/deps/mujoco_playground/_src/locomotion/rds2p/xmls/meshes/
 ros_packages/deps/rnnoise_data-*.tar.gz
 # временный корневой .dockerignore (копия docker/.dockerignore на время build_robot/build_desktop)
 /.dockerignore
+# pip-зависимости, стейдятся в корень prepare (build_for_robot.sh / build_for_desktop.sh)
+pip-deps/
 # gitignored клон-зависимости, подтягиваются билд-скриптами
 ros_packages/src/mpu6500_ros/library/mpu6500/
 # Варианты после собеседования в лабораторию
