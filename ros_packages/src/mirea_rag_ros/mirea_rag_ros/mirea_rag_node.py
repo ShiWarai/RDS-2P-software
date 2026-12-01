@@ -431,8 +431,21 @@ class MireaRagNode(Node):
         if self._warmup_llm and hasattr(self._backend, "warmup_llm"):
             self.get_logger().info("прогрев: LLM...")
             try:
-                self._backend.warmup_llm()
-                self.get_logger().info("прогрев: LLM готов")
+                # rkllm грузит модель ~10 с и только потом поднимает
+                # action-сервер; не сдаёмся через 5 с.
+                ready = True
+                if hasattr(self._backend, "wait_llm_server"):
+                    deadline = time.monotonic() + 45.0
+                    while not self._backend.wait_llm_server(0.5):
+                        if time.monotonic() >= deadline:
+                            ready = False
+                            break
+                if ready:
+                    self._backend.warmup_llm()
+                    self.get_logger().info("прогрев: LLM готов")
+                else:
+                    self.get_logger().warn(
+                        "прогрев LLM: сервер не появился за 45 с")
             except Exception as e:  # noqa: BLE001
                 self.get_logger().warn(f"прогрев LLM не удался: {e}")
         if self._announce_ready:

@@ -330,6 +330,18 @@ class LocalBackend:
         self._searcher()
         self.search("привет", [])
 
+    def wait_llm_server(self, timeout: float) -> bool:
+        """Дождаться action-сервер LLM (для прогрева; rkllm грузит модель долго)."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                if self._llm_client.server_is_ready():
+                    return True
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(0.1)
+        return False
+
     def warmup_llm(self) -> None:
         """Короткий goal с system prompt: прогреть и оставить system prompt в KV.
 
