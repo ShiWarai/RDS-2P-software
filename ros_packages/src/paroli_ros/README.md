@@ -6,8 +6,18 @@ ROS 2 узел **Paroli** на **RK3588** (ONNX + RKNN, Piper‑совмести
 
 | Путь | Назначение |
 |------|------------|
-| **`vendor/paroli-cli`**, **`vendor/lib/*.so`** | Из сборки **paroli-tts**; без **paroli-cli** CMake не соберёт пакет. |
+| **`vendor/paroli-cli`** | Из сборки **paroli-tts** (в git); без него CMake не соберёт пакет. |
+| **`vendor/lib/libpiper_phonemize.so.1`** | Phonemize из сборки **paroli-tts** (публичного источника нет) — **коммитится в git** (CI берёт только отсюда). На роботе `fetch_paroli_runtime.sh` докачает из `PAROLI_TTS_DIR` (по умолчанию `~/paroli-tts`). |
+| **`vendor/lib/libonnxruntime.so.1.15.0`** | ORT-пин paroli-cli — `fetch_paroli_runtime.sh` скачивает из официального NuGet (`microsoft.ml.onnxruntime` 1.15.0, linux-arm64) в prepare; **не в git**. |
+| **`vendor/lib/librknnrt.so`** | Копия из `rkllm_ros/vendor/lib` (тот же RKNN-рантайм, что у `rkllm_node`) — стейдится тем же скриптом; **не в git**. |
 | **`models/`** | В git только **`models/README.md`**; **`models/espeak-ng-data/`** ставится локально. Голос — внешний **`ROS_PAROLI_MODEL_PATH`** из `.env`. |
+
+**Изоляция версий ORT:** паролли-образ содержит **два** onnxruntime: `1.19.2`
+(глобально, для `rds_2p_inference`/`rds_2p_vision`) и `1.15.0` — **только** в
+`lib/paroli_ros/vendor/lib/`. `tts_node` добавляет этот каталог в
+`LD_LIBRARY_PATH` **только для процесса `paroli-cli`** — глобальные версии не
+трогаются, симлинки не нужны. Системные зависимости paroli-cli из apt
+(`robot.Dockerfile`): `libespeak-ng1`, `libfmt8`.
 
 Голос: **`$ROS_PAROLI_MODEL_PATH/ruslan/`** (HF **`ShiWarai/paroli-rknn-ru`**) — **`encoder.onnx`**, **`decoder.rknn`**, **`ru_RU-ruslan-medium.onnx.json`**; **`espeak-ng-data`** берётся из пакета. Путь задаётся в `.env` или параметром/launch-аргументом **`model_root`**.
 

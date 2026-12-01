@@ -150,6 +150,7 @@ FROM ${ROS_BASE} AS runtime
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libasound2 libgpiod2 libsoxr0 libwebrtc-audio-processing1 libudev1 libusb-1.0-0 libportaudio2 \
+      libespeak-ng1 libfmt8 \
       alsa-utils \
       libglfw3 libgl1 libegl1 libgles2 \
       python3-opencv python3-numpy python3-pil python3-yaml python3-scipy \

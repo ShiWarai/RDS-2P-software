@@ -368,6 +368,11 @@ if [ "$RKLLM_OK" != true ]; then
     echo "⚠️  rkllm_ros: vendor неполный — docker-образ с NPU=1 не соберётся (NPU=0 скипнет пакет)." >&2
 fi
 
+# Рантайм paroli-cli (ORt 1.15.0-пин + piper-phonemize + rknnrt-копия) — в
+# vendor/lib пакета: tts_node даёт LD_LIBRARY_PATH только процессу paroli-cli,
+# глобальные версии ORT в образе не трогаем. librknnrt берётся из стейджа выше.
+bash "$(dirname "${BASH_SOURCE[0]}")/fetch_paroli_runtime.sh" "$ROSPKG_DIR"
+
 # Модель RNNoise (rnnoise_data-<ver>.tar.gz): native предзагружает в deps/, чтобы
 # сборка не зависела от media.xiph.org. В docker/prepare — только с --models;
 # без него Dockerfile скачает её сам (time-boxed fallback), либо audio_filters скипнется.
