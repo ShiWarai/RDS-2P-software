@@ -8,11 +8,12 @@
 |--------|------------|
 | `rds_2p` | URDF/xacro, RViz, Gazebo, мосты мотор↔суставы, вспомогательные узлы |
 | `ftservo_ros` | Контроллер сервоприводов |
-| `mpu6500_ros`, `mtf02p_ros` | IMU и дальномер |
-| `rds_2p_inference`, `rds_2p_commands`, `rds_2p_dance`, `rds_2p_audio`, `rds_2p_face`, `rds_2p_joystick`, `rds_2p_telegram_bot` | Прикладная логика и интерфейсы |
-| `audio_filters` | Фильтрация аудио (RNNoise, SoXR) |
+| `mpu6500_ros`, `mtf02p_ros`, `orbbec_camera` (из внешнего `OrbbecSDK_ROS2`) | IMU, дальномер, камера |
+| `rds_2p_inference`, `rds_2p_commands`, `rds_2p_dance`, `rds_2p_audio`, `rds_2p_cmd_vel_mux`, `rds_2p_face`, `rds_2p_joystick`, `rds_2p_telegram_bot`, `rds_2p_vision` | Прикладная логика и интерфейсы |
+| `audio_filters`, `audio_common` (внешний) | Фильтрация аудио (RNNoise, SoXR) |
+| `vosk_ros` (внешний), `gigaam_ros` | STT: Vosk (CPU) / GigaAM (RKNN NPU) |
 | `paroli_ros` | TTS Paroli для RK3588 (ONNX + RKNN) |
-| `rkllm_ros` | LLM инференс (RKNN vision encoder + RKLLM) |
+| `rkllm_ros`, `system_one_ros`, `mirea_rag_ros`, `llm_msgs_ros` | LLM/OSM/RAG: RKLLM на NPU, OSM system-one, MIREA RAG |
 | `ros_perf_test` | Тесты производительности |
 
 Подробности по отдельным пакетам — в их `README.md` внутри `src/<пакет>/`.
@@ -46,6 +47,8 @@ export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 
 - `ROS_DOMAIN_ID` — изоляция сетевого трафика между группами узлов
 - `RMW_IMPLEMENTATION=rmw_fastrtps_cpp` — типичный выбор для Humble
+
+Для кластера WolfpackCloud шина — **Zenoh**: `RMW_IMPLEMENTATION=rmw_zenoh_cpp`, `ROS_DOMAIN_ID=0`, inline `ZENOH_CONFIG_OVERRIDE` (конфиг клиента к роутеру). Подробности — [docker/README.md](../docker/README.md).
 
 ## Сборка вручную (без скриптов)
 
@@ -140,7 +143,8 @@ ros2 run rds_2p keyframe_console.py
 
 ```
 rds_2p/
-├── launch/           # display, gazebo_sim, bridge_motors_to_joints, bridge_joints_to_motors,
+├── launch/           # panda, panda_desktop, panda_robot, display, gazebo_sim,
+│                     # bridge_motors_to_joints, bridge_joints_to_motors, voice_system,
 │                     # fake_imu, controllers, description, battery_monitor, imu_transform, …
 ├── urdf/             # rds-2p.urdf, rds-2p_ros.urdf, *.xacro
 ├── rviz/

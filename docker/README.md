@@ -83,6 +83,12 @@ docker/run_desktop.sh      # окно MuJoCo через WSLg (DISPLAY/Wayland м
 ```
 Переменные: `IMAGE=...` (тег), `LAUNCH_OVERRIDE="ros2 launch ..."` (любая команда вместо CMD).
 
+Полный сценарий «виртуальная панда» (твин + политика ходьбы + опц. телеоп; «мозг» — на robot-rk3588 через Zenoh):
+```bash
+LAUNCH_OVERRIDE="ros2 launch rds_2p panda_desktop.launch.py" docker/run_desktop.sh
+```
+Аргументы (`gui`, `headless`, `include_teleop`, …) — в `ros_packages/src/rds_2p/launch/README.md`.
+
 ### Проверка (live-верификация twin)
 1. **Импорт playground внутри образа:**
    ```bash
@@ -166,7 +172,7 @@ ros2 launch rds_2p voice_system.launch.py stt:=gigaam   # GigaAM (RKNN NPU)
 # камера Astra Mini (если orbbec в образе):
 ros2 launch rds_2p astra_mini.launch.py
 ```
-По умолчанию стартует `panda.launch.py` (единый стек: база + голос + LLM + команды + RAG).
+По умолчанию стартует `panda.launch.py` (единый стек: база + голос + LLM + команды + RAG). Сплит-сценарий (тело — в desktop-образе через Zenoh): `LAUNCH_OVERRIDE="ros2 launch rds_2p panda_robot.launch.py"` — только «мозг» (голос/LLM/OSM/команды/RAG). Аргументы — в `ros_packages/src/rds_2p/launch/README.md`.
 
 ### Wireless PS4 джойстик (Bluetooth)
 

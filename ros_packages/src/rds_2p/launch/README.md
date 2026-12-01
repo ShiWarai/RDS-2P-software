@@ -2,6 +2,23 @@
 
 ## Основные launch файлы
 
+### 🐼 Panda-стек (основные сценарии)
+- **`panda.launch.py`** — единый стек «всё в одной коробке» (по умолчанию в `docker/run_robot.sh`): база + голос + LLM + команды + RAG на одной машине.
+- **`panda_desktop.launch.py`** — desktop-контур (образ `rds2p/desktop`): виртуальное тело (MuJoCo-твин + вирт. моторы/IMU) + политика ходьбы + опц. телеоп. Соединяется с «мозгом» на роботе по Zenoh (`rmw_zenoh_cpp`, `ROS_DOMAIN_ID=0`, `ZENOH_CONFIG_OVERRIDE`).
+  ```bash
+  ros2 launch rds_2p panda_desktop.launch.py               # MuJoCo-окно (WSLg) + inference
+  ros2 launch rds_2p panda_desktop.launch.py gui:=false    # headless-твин
+  ros2 launch rds_2p panda_desktop.launch.py include_teleop:=true
+  ```
+  Ключевые аргументы: `gui`, `headless`, `include_inference`, `include_teleop`, `require_control_input`, `control_timeout_sec`, `motor_command_rate`.
+- **`panda_robot.launch.py`** — robot-контур (образ `rds2p/robot-rk3588`): голос (GigaAM на NPU / Vosk + Paroli) + LLM (`rkllm_ros`) + OSM (`system_one_ros`) + команды (`commands_mode:=osm|regex`) + MIREA RAG (OSM-гейт). Тело не поднимает.
+  ```bash
+  ros2 launch rds_2p panda_robot.launch.py
+  # Реальная панда «всё в одной коробке» (моторы + политика рядом):
+  ros2 launch rds_2p panda_robot.launch.py include_base:=true include_inference:=true
+  ```
+  Ключевые аргументы: `stt`, `llm_model_path`, `encoder_model_path`, `osm_model_root`, `commands_mode`, `rag_enabled`, `include_base`, `include_inference`, `motion_mode`. RAG блокируется на лету: `ros2 service call /mirea_rag/enable std_srvs/srv/SetBool "{data: false}"`.
+
 ### 🤖 Визуализация робота
 - **`sim/display.launch.py`** - Визуализация робота для реальных моторов и датчиков
   ```bash
