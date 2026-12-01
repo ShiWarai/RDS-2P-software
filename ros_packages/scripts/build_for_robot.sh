@@ -157,17 +157,6 @@ echo "📦 Устанавливаем зависимости..."
 # Проверяем и подгружаем OnnxRuntime (единая логика — fetch_onnxruntime.sh)
 bash "$SCRIPT_DIR/fetch_onnxruntime.sh"
 
-# pip-deps: pip-слой Dockerfile зависит только от requirements+constraints
-# (стейдятся в корень контекста), а не от всего ros_packages — коммиты кода
-# не инвалидируют тяжёлый pip-слой (torch/mujoco/onnxruntime).
-PIPDEPS_DIR="$ROOT_DIR/pip-deps"
-mkdir -p "$PIPDEPS_DIR"
-cp -f constraints.txt "$PIPDEPS_DIR/constraints.txt"
-for pkg in vosk_ros rds_2p_telegram_bot rds_2p_inference rds_2p_joystick rds_2p_vision system_one_ros gigaam_ros mirea_rag_ros; do
-    cp -f "src/$pkg/requirements.txt" "$PIPDEPS_DIR/requirements-$pkg.txt"
-done
-echo "📦 pip-deps: $PIPDEPS_DIR"
-
 # Скачиваем FTServoLibrary если его нет или папка пустая
 FTSERVO_LIB_PATH="src/ftservo_ros/library/FTServoLibrary"
 if [ ! -d "$FTSERVO_LIB_PATH" ] || [ -z "$(ls -A "$FTSERVO_LIB_PATH" 2>/dev/null)" ]; then
@@ -313,6 +302,19 @@ if [ ! -d "$VOSK_ROS_PATH" ]; then
 else
     echo "ℹ️ vosk_ros уже существует"
 fi
+
+# pip-deps: pip-слой Dockerfile зависит только от requirements+constraints
+# (стейдятся в корень контекста), а не от всего ros_packages — коммиты кода
+# не инвалидируют тяжёлый pip-слой (torch/mujoco/onnxruntime).
+# ОБЯЗАТЕЛЬНО после клона vosk_ros: пакет внешний (gitignored, в CI появляется
+# только после clone ниже) — раньше стейджинг падал на его requirements.txt.
+PIPDEPS_DIR="$ROOT_DIR/pip-deps"
+mkdir -p "$PIPDEPS_DIR"
+cp -f constraints.txt "$PIPDEPS_DIR/constraints.txt"
+for pkg in vosk_ros rds_2p_telegram_bot rds_2p_inference rds_2p_joystick rds_2p_vision system_one_ros gigaam_ros mirea_rag_ros; do
+    cp -f "src/$pkg/requirements.txt" "$PIPDEPS_DIR/requirements-$pkg.txt"
+done
+echo "📦 pip-deps: $PIPDEPS_DIR"
 
 # Модель Vosk — runtime-актив (монтируется в /models): native качает её всегда,
 # docker/prepare — только с флагом --models (иначе лишние 44+88 МБ едут в контекст/образ).
