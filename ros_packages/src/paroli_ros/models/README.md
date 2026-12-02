@@ -22,5 +22,6 @@ git clone https://huggingface.co/ShiWarai/paroli-rknn-ru "$ROS_PAROLI_MODEL_PATH
 Другой каталог задаётся launch-аргументом `model_root` или параметром ноды
 `model_root`. Переменная должна быть задана в `.env` — без неё нода не стартует.
 
-`models/espeak-ng-data/` в git не хранится; при необходимости скопируйте его
-из сборки `paroli-tts` или установленного `espeak-ng`.
+`models/espeak-ng-data/` в git не хранится — `fetch_paroli_runtime.sh`
+стейджит его из официального релиза rhasspy/piper-phonemize `2023.11.14-4`
+в prepare robot-сборки (тот же дистрибутив, что и `vendor/lib`).

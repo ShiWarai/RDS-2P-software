@@ -12,7 +12,7 @@ ROS 2 узел **Paroli** на **RK3588** (ONNX + RKNN, Piper‑совмести
 | **`vendor/lib/libespeak-ng.so.1`** | espeak 1.52 из того же дистрибутива (детерминированная версия для paroli-cli и phonemize); **не в git**. |
 | **`vendor/lib/libonnxruntime.so.1.15.0`** | ORT-пин paroli-cli — `fetch_paroli_runtime.sh` скачивает из официального NuGet (`microsoft.ml.onnxruntime` 1.15.0, linux-arm64) в prepare; **не в git**. |
 | **`vendor/lib/librknnrt.so`** | Копия из `rkllm_ros/vendor/lib` (тот же RKNN-рантайм, что у `rkllm_node`) — стейдится тем же скриптом; **не в git**. |
-| **`models/`** | В git только **`models/README.md`**; **`models/espeak-ng-data/`** ставится локально. Голос — внешний **`ROS_PAROLI_MODEL_PATH`** из `.env`. |
+| **`models/`** | В git только **`models/README.md`**; **`models/espeak-ng-data/`** стейджит `fetch_paroli_runtime.sh` из того же релизного дистрибутива (prepare robot-сборки). Голос — внешний **`ROS_PAROLI_MODEL_PATH`** из `.env`. |
 
 **Изоляция версий ORT:** паролли-образ содержит **три** onnxruntime: `1.19.2`
 (глобально, для `rds_2p_inference`/`rds_2p_vision`) и в

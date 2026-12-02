@@ -15,6 +15,8 @@
 # Всё лежит в одном каталоге пакета; tts_node.py добавляет его в
 # LD_LIBRARY_PATH только для процесса paroli-cli (не глобально).
 # fmt — из apt (libfmt8 в robot.Dockerfile).
+# espeak-ng-data (данные фонемизации для --espeak-data) стейдится из того же
+# дистрибутива в src/paroli_ros/models/espeak-ng-data/ (gitignore).
 #
 # Важно: libpiper_phonemize линкуется на СВОЙ ORT 1.14.1 и espeak 1.52
 # (RUNPATH $ORIGIN), поэтому они стейдятся рядом из того же релизного
@@ -152,6 +154,21 @@ else
   done
   ln -sf libpiper_phonemize.so.1.2.0 "$DEST/libpiper_phonemize.so.1"
   ln -sf libespeak-ng.so.1.52.0.1 "$DEST/libespeak-ng.so.1"
-  rm -rf "$TMP"
   echo "✅ $DEST: libpiper_phonemize.so.1, libonnxruntime.so.1.14.1, libespeak-ng.so.1"
+  # espeak-ng-data — данные фонемизации для --espeak-data (тот же дистрибутив)
+  DATA_SRC="$TMP/piper_phonemize/share/espeak-ng-data"
+  DEST_DATA="$WS/src/paroli_ros/models/espeak-ng-data"
+  if [ ! -d "$DATA_SRC" ]; then
+    echo "❌ В $PIPER_TARBALL_NAME нет piper_phonemize/share/espeak-ng-data" >&2
+    rm -rf "$TMP"
+    exit 1
+  fi
+  if [ -d "$DEST_DATA" ]; then
+    echo "ℹ️ espeak-ng-data уже на месте"
+  else
+    mkdir -p "$(dirname "$DEST_DATA")"
+    cp -r "$DATA_SRC" "$DEST_DATA"
+    echo "✅ $DEST_DATA"
+  fi
+  rm -rf "$TMP"
 fi
