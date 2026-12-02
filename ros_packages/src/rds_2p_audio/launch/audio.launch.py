@@ -28,6 +28,12 @@ def _as_bool(v: str) -> bool:
 def _opaque_audio_nodes(context, *_args, **_kwargs):
     enable_capturer = _as_bool(context.launch_configurations.get("enable_capturer", "true"))
     capturer_respawn = _as_bool(context.launch_configurations.get("capturer_respawn", "true"))
+    actions = []
+    pulse_source = str(context.launch_configurations.get("pulse_source", "")).strip()
+    if pulse_source:
+        # Пин микрофона к конкретному Pulse-source (робот: es8388). Пусто на
+        # desktop → PortAudio берёт default source (WSLg Pulse), не ломаясь.
+        actions.append(SetEnvironmentVariable("PULSE_SOURCE", pulse_source))
     audio_player_node = Node(
         package="rds_2p_audio",
         executable="audio_player_node",
@@ -59,7 +65,7 @@ def _opaque_audio_nodes(context, *_args, **_kwargs):
     )
 
     if not enable_capturer:
-        return [audio_player_node]
+        return actions + [audio_player_node]
 
     capturer_node = Node(
         package="audio_common",
@@ -78,7 +84,7 @@ def _opaque_audio_nodes(context, *_args, **_kwargs):
         respawn_delay=1.0,
     )
 
-    return [audio_player_node, capturer_node]
+    return actions + [audio_player_node, capturer_node]
 
 
 def generate_launch_description():
@@ -97,23 +103,29 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             "output_device_name",
-            default_value="es8388",
-            description="Подстрока имени выходного PortAudio-устройства (встроенный динамик = es8388)",
+            default_value="",
+            description=(
+                "Подстрока имени выходного PortAudio-устройства. Пусто (default) — "
+                "PortAudio берёт default output (ALSA/Pulse); на роботе задаётся 'es8388' "
+                "через voice_system.launch.py"
+            ),
         ),
         DeclareLaunchArgument(
             "pulse_sink",
-            default_value="alsa_output.platform-es8388-sound.stereo-fallback",
+            default_value="",
             description=(
-                "Имя sink PulseAudio для переменной PULSE_SINK у audio_player (встроенный ES8388 на Orange Pi "
-                "RDS); пустая строка — не трогать окружение"
+                "Имя sink PulseAudio для PULSE_SINK у audio_player. Пусто (default) — не "
+                "тревожить окружение (PortAudio/Pulse default sink); на роботе 'alsa_output.*es8388*' "
+                "через voice_system.launch.py"
             ),
         ),
         DeclareLaunchArgument(
             "pulse_source",
-            default_value="alsa_input.platform-es8388-sound.stereo-fallback",
+            default_value="",
             description=(
-                "Имя source PulseAudio для PULSE_SOURCE у audio_capturer (встроенный микрофон ES8388); "
-                "не зависит от default source и USB-устройств"
+                "Имя source PulseAudio для PULSE_SOURCE у audio_capturer. Пусто (default) — "
+                "PortAudio/Pulse default source (на desktop — WSLg); на роботе 'alsa_input.*es8388*' "
+                "через voice_system.launch.py"
             ),
         ),
         DeclareLaunchArgument(
@@ -207,6 +219,5 @@ def generate_launch_description():
             default_value="true",
             description="перезапускать audio_capturer при падении",
         ),
-        SetEnvironmentVariable("PULSE_SOURCE", LaunchConfiguration("pulse_source")),
         OpaqueFunction(function=_opaque_audio_nodes),
     ])

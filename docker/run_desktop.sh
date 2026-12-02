@@ -100,10 +100,95 @@ if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
          -e "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
          -v "$XDG_RUNTIME_DIR:$XDG_RUNTIME_DIR:rw")
 fi
+
+# WSLg PulseAudio → контейнер. Сокет WSLg (unix:/mnt/wslg/PulseServer) НЕ
+# монтируется Docker'ом ("timed out waiting for /mnt/wslg to be automounted"),
+# поэтому поднимаем на хосте TCP-мост (python3) 127.0.0.1:PORT -> сокет и
+# отдаём контейнеру PULSE_SERVER=tcp:127.0.0.1:PORT (--network host уже в ARGS).
+# PortAudio в контейнере (libpulse0 + /etc/asound.conf из desktop.Dockerfile)
+# добирается до Pulse. Порт задаётся PULSE_BRIDGE_PORT (default 4713).
+PULSE_FWD_PID=""
+_pulse_fwd_ready() {
+  python3 -c "import socket;s=socket.socket();s.settimeout(0.2);s.connect(('127.0.0.1',$1))" 2>/dev/null
+}
+_pulse_start_bridge() {
+  local sock="$1" port="${PULSE_BRIDGE_PORT:-}" i
+  # Без PULSE_BRIDGE_PORT — берём свободный порт (фиксированный 4713 может быть занят).
+  if [ -z "$port" ]; then
+    port="$(python3 -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1]);s.close()" 2>/dev/null || echo 4713)"
+  fi
+  python3 - "$port" "$sock" >/tmp/rds2p-pulse-fwd.log 2>&1 <<'PY' &
+import socket, threading, sys
+port, sock = int(sys.argv[1]), sys.argv[2]
+srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind(("127.0.0.1", port)); srv.listen(32)
+print("rds2p pulse-fwd 127.0.0.1:%d -> %s" % (port, sock), flush=True)
+def fwd(a, b):
+    try:
+        while True:
+            d = a.recv(65536)
+            if not d:
+                break
+            b.sendall(d)
+    except Exception:
+        pass
+    for s in (a, b):
+        try:
+            s.shutdown(2)
+        except Exception:
+            pass
+while True:
+    c, _ = srv.accept()
+    u = socket.socket(socket.AF_UNIX)
+    try:
+        u.connect(sock)
+    except Exception:
+        continue
+    threading.Thread(target=fwd, args=(c, u), daemon=True).start()
+    threading.Thread(target=fwd, args=(u, c), daemon=True).start()
+PY
+  PULSE_FWD_PID=$!
+  for i in $(seq 1 25); do
+    if _pulse_fwd_ready "$port"; then
+      ARGS+=(-e "PULSE_SERVER=tcp:127.0.0.1:${port}")
+      return 0
+    fi
+    sleep 0.2
+  done
+  echo "⚠️  TCP-мост Pulse не начал слушать 127.0.0.1:$port (порт занят? нет python3?). См. /tmp/rds2p-pulse-fwd.log" >&2
+  return 1
+}
+_pulse_cleanup() {
+  if [ -n "$PULSE_FWD_PID" ]; then
+    kill "$PULSE_FWD_PID" 2>/dev/null || true
+  fi
+}
+trap _pulse_cleanup EXIT
+
+if [ -n "${PULSE_SERVER:-}" ]; then
+  case "${PULSE_SERVER}" in
+    unix:*)
+      SOCK="${PULSE_SERVER#unix:}"
+      if [ -S "$SOCK" ]; then _pulse_start_bridge "$SOCK" || true; fi
+      ;;
+    *)
+      # уже tcp:/inet-эндпоинт — пробрасываем как есть
+      ARGS+=(-e "PULSE_SERVER=${PULSE_SERVER}")
+      ;;
+  esac
+elif [ -n "${PULSE_SOCKET_PATH:-}" ]; then
+  if [ -S "$PULSE_SOCKET_PATH" ]; then _pulse_start_bridge "$PULSE_SOCKET_PATH" || true; fi
+fi
+if [ -z "$PULSE_FWD_PID" ] && [ -n "${PULSE_SERVER:-${PULSE_SOCKET_PATH:-}}" ]; then
+  echo "⚠️  Pulse-сокет не найден (${PULSE_SERVER:-$PULSE_SOCKET_PATH}) — аудио в контейнере может не заработать." >&2
+  echo "   Запустите из сессии WSLg, где задан PULSE_SERVER (или PULSE_SOCKET_PATH)." >&2
+fi
+
 if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
   echo "⚠️  DISPLAY и WAYLAND_DISPLAY оба не заданы — MuJoCo GUI не откроется."
   echo "   В WSLg должно быть DISPLAY=:0 (или WAYLAND_DISPLAY=wayland-0)."
   echo "   Если окно не появляется, выполните на хосте: xhost +local:"
 fi
 
-exec "${ARGS[@]}" "$IMAGE" "$LAUNCH"
+# Не exec: trap EXIT остановит TCP-мост Pulse (PULSE_FWD_PID) после выхода контейнера.
+"${ARGS[@]}" "$IMAGE" "$LAUNCH"

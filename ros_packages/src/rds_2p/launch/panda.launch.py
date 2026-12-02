@@ -61,6 +61,13 @@ def generate_launch_description():
             default_value=os.environ.get("ROS_PAROLI_MODEL_PATH", ""),
             description="Каталог HF-модели paroli-rknn-ru (внутри ruslan/)"),
         DeclareLaunchArgument("capturer_device", default_value="-1"),
+        # Аппарат Panda RDS: встроенный кодек ES8388 (динамик + микрофон).
+        # Задаём здесь (robot-лаунч), общий audio/voice_system остаются generic.
+        DeclareLaunchArgument("output_device_name", default_value="es8388"),
+        DeclareLaunchArgument(
+            "pulse_sink", default_value="alsa_output.platform-es8388-sound.stereo-fallback"),
+        DeclareLaunchArgument(
+            "pulse_source", default_value="alsa_input.platform-es8388-sound.stereo-fallback"),
         DeclareLaunchArgument("vad_enabled", default_value="false"),
         DeclareLaunchArgument("denoise", default_value="none"),
         DeclareLaunchArgument("interface", default_value="/dev/ttyS7"),
@@ -202,6 +209,9 @@ def generate_launch_description():
                 "gigaam_model_path": LaunchConfiguration("gigaam_model_path"),
                 "paroli_model_root": LaunchConfiguration("paroli_model_root"),
                 "capturer_device": LaunchConfiguration("capturer_device"),
+                "output_device_name": LaunchConfiguration("output_device_name"),
+                "pulse_sink": LaunchConfiguration("pulse_sink"),
+                "pulse_source": LaunchConfiguration("pulse_source"),
                 "vad_enabled": LaunchConfiguration("vad_enabled"),
                 "denoise": LaunchConfiguration("denoise"),
                 "lip_sync_log_level": LaunchConfiguration(

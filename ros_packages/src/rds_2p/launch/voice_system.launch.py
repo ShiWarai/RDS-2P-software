@@ -39,6 +39,8 @@ def _setup(context, *_args, **_kwargs):
         "output_topic": LaunchConfiguration("output_topic"),
         "capturer_topic": LaunchConfiguration("capturer_topic"),
         "pulse_sink": LaunchConfiguration("pulse_sink"),
+        "output_device_name": LaunchConfiguration("output_device_name"),
+        "pulse_source": LaunchConfiguration("pulse_source"),
         "enable_capturer": LaunchConfiguration("enable_capturer"),
         "output_sample_rate": LaunchConfiguration("output_sample_rate"),
         "capturer_rate": LaunchConfiguration("capturer_rate"),
@@ -202,8 +204,18 @@ def generate_launch_description():
             ),
             DeclareLaunchArgument(
                 "pulse_sink",
-                default_value="alsa_output.platform-es8388-sound.stereo-fallback",
-                description="Проброс в audio.launch",
+                default_value="",
+                description="PULSE_SINK у плеера; пусто (default) — default sink. Робот (panda/panda_robot) передаёт es8388",
+            ),
+            DeclareLaunchArgument(
+                "output_device_name",
+                default_value="",
+                description="Подстрока выходного PortAudio-устройства; пусто (default). Робот передаёт es8388",
+            ),
+            DeclareLaunchArgument(
+                "pulse_source",
+                default_value="",
+                description="PULSE_SOURCE у capturer; пусто (default) — default source. Робот передаёт es8388",
             ),
             DeclareLaunchArgument(
                 "enable_capturer",
