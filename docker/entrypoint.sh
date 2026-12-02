@@ -21,6 +21,15 @@ for d in /opt/rds2p/install/*/lib; do
     LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$d"
   fi
 done
+# RK-вендор рантайм (librknnrt.so / librkllmrt.so) лежит глубже:
+# install/<pkg>/lib/<pkg>/vendor/lib — gigaam/paroli/rkllm грузят его по имени,
+# поэтому эти каталоги тоже должны быть в LD_LIBRARY_PATH, иначе
+# gigaam_node падает: "librknnrt.so: cannot open shared object file".
+for d in /opt/rds2p/install/*/lib/*/vendor/lib; do
+  if [ -d "$d" ]; then
+    LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$d"
+  fi
+done
 export LD_LIBRARY_PATH
 
 if [ "$#" -eq 1 ]; then
