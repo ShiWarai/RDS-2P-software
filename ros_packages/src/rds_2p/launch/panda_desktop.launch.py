@@ -154,18 +154,13 @@ def generate_launch_description():
             condition=IfCondition(LaunchConfiguration("include_inference")),
         ),
 
-        # --- телеоп с клавиатуры → /cmd_vel/keyboard -------------------------
-        # Источник keyboard в cmd_vel_mux (иначе teleop пишет в выходной /cmd_vel,
-        # мукс его не видит и политика с require_control_input не едет).
-        # Запускать в интерактивном терминале: process требует TTY
-        # (иначе termios.error, emulate_tty не даёт stdin-TTY).
+        # --- телеоп с клавиатуры → /cmd_vel -----------------------------------
         Node(
             package="teleop_twist_keyboard",
             executable="teleop_twist_keyboard",
             name="teleop_twist_keyboard",
             output="screen",
             emulate_tty=True,
-            remappings=[("cmd_vel", "/cmd_vel/keyboard")],
             condition=IfCondition(LaunchConfiguration("include_teleop")),
         ),
     ])
