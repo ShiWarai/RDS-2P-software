@@ -29,9 +29,9 @@
 
 | Образ | Арх | Назначение |
 |---|---|---|
-| `rds2p/desktop:humble` | amd64 | twin-симуляция MuJoCo GUI (WSL/WSLg), `panda_desktop.launch.py` |
+| `rds2p/desktop:humble` | amd64 | twin-симуляция MuJoCo GUI (WSL/WSLg), `virtual_panda_desktop.launch.py` |
 | `rds2p/robot:humble` | arm64 | всё железо робота (RK3588: IMU, камера, голос), без NPU-узлов |
-| `rds2p/robot-rk3588:humble` | arm64 | то же + NPU-мозг (`rkllm_ros`, OSM, GigaAM), `panda_robot.launch.py` |
+| `rds2p/robot-rk3588:humble` | arm64 | то же + NPU-мозг (`rkllm_ros`, OSM, GigaAM), `virtual_panda_backend.launch.py` |
 | `rds2p/web:latest` | amd64/arm64 | веб-мастер-класс «Панда» в браузере, без ROS |
 
 Сборка и запуск — скрипты из [`docker/`](docker/README.md). CI публикует образы в GHCR: `ghcr.io/<owner>/rds-2p-software-{desktop,robot,robot-rk3588,web}` (теги `:main` — после зелёного Deploy на `main`, `:prerelease` — с `[prerelease]` в коммите `dev`). Подробности — [docker/README.md](docker/README.md).

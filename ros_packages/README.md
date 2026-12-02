@@ -155,7 +155,7 @@ ros2 run rds_2p keyframe_console.py
 
 ```
 rds_2p/
-├── launch/           # panda, panda_desktop, panda_robot, display, gazebo_sim,
+├── launch/           # panda, virtual_panda_desktop, virtual_panda_backend, display, gazebo_sim,
 │                     # bridge_motors_to_joints, bridge_joints_to_motors, voice_system,
 │                     # fake_imu, controllers, description, battery_monitor, imu_transform, …
 ├── urdf/             # rds-2p.urdf, rds-2p_ros.urdf, *.xacro

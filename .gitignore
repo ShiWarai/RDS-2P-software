@@ -66,3 +66,7 @@ experiments/variants/*
 .ruff_cache/
 .mypy_cache/
 htmlcov/
+# Локальные креды шины wolfpackcloud (zenoh override + TLS dir) — не в git
+docker/zenoh/wolfpackcloud.env
+/*.wav
+/record_mic.wav

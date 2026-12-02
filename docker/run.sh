@@ -34,7 +34,7 @@ PROFILE="${1:-}"
 [ -z "$PROFILE" ] && { echo "нужен профиль: robot-npu | robot-headless | twin | twin-cloud" >&2; usage >&2; exit 1; }
 shift || true
 
-TARGET=""; NPU=0; GUI=0; AUDIO_IO=0; BUS=""; SHM=""; PRIV=""; ACTION=""; TELEOP="${TELEOP:-0}"
+TARGET=""; NPU=0; GUI=0; AUDIO_IO=0; BUS=""; SHM=""; PRIV=""; ACTION=""; LIVE="${LIVE:-0}"; TELEOP="${TELEOP:-0}"
 PRESET_IMAGE=""; PRESET_LAUNCH=""
 case "$PROFILE" in
   robot-npu)      TARGET=robot; NPU=1; BUS=local; PRIV=1; SHM=4g
@@ -48,7 +48,8 @@ case "$PROFILE" in
                   PRESET_LAUNCH="ros2 launch rds_2p_inference virtual_twin_desktop.launch.py" ;;
   twin-cloud)     TARGET=twin; NPU=0; BUS=cloud; GUI=1; AUDIO_IO=1; SHM=1g
                   PRESET_IMAGE=rds2p/desktop:humble
-                  PRESET_LAUNCH="ros2 launch rds_2p_inference virtual_twin_desktop.launch.py" ;;
+                  # тело+голос по умолчанию: микрофон/динамик на десктопе, движки на кластере
+                  PRESET_LAUNCH="ros2 launch rds_2p virtual_panda_desktop.launch.py include_audio:=true gui:=true" ;;
   router)         ACTION=router ;;
   -h|--help|help) usage; exit 0 ;;
   *) echo "неизвестный профиль: $PROFILE" >&2; usage >&2; exit 1 ;;
@@ -60,13 +61,14 @@ for a in "$@"; do
     --launch=*) LAUNCH="${a#*=}" ;;
     --bus=*) BUS="${a#*=}" ;;
     --mode=*) ZEN_MODE="${a#*=}" ;;
-    --domain=*) ROS_DOMAIN_ID="${a#*=}"; export ROS_DOMAIN_ID ;;
+    --domain=*) ROS_DOMAIN_ID="${a#*=}"; DOMAIN_SET=1; export ROS_DOMAIN_ID ;;
     --gui) GUI=1; AUDIO_IO=1 ;;
     --no-gui) GUI=0 ;;
     --teleop) TELEOP=1 ;;
     --models=*) MODELS_DIR="${a#*=}" ;;
     --shm=*) SHM="${a#*=}" ;;
     --privileged) PRIV=1 ;;
+    --live) LIVE=1 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "неизвестный флаг: $a" >&2; exit 1 ;;
   esac
@@ -74,8 +76,17 @@ done
 
 # bus=cloud по умолчанию: шина zenoh на domain 0 (не перетирать явные env).
 if [ "$BUS" = cloud ]; then
-  : "${RMW_IMPLEMENTATION:=rmw_zenoh_cpp}"; export RMW_IMPLEMENTATION
-  : "${ROS_DOMAIN_ID:=0}"; export ROS_DOMAIN_ID
+  # локальные креды шины (gitignored) — чтобы не вставлять override руками каждый раз
+  _CLOUD_ENV="$ROOT_DIR/docker/zenoh/wolfpackcloud.env"
+  if [ -f "$_CLOUD_ENV" ] && [ -z "${ZENOH_CONFIG_OVERRIDE:-}" ] && [ -z "${ZENOH_CONFIG_FILE:-}" ]; then
+    # shellcheck disable=SC1090
+    . "$_CLOUD_ENV"
+    echo "ℹ️  twin-cloud: креды шины из $_CLOUD_ENV (override/TLS)." >&2
+  fi
+  # Для шины cloud zenoh+domain 0 обязательны: форсим, чтобы ambient-env шелла
+  # (RMW=cyclone, domain=1) не протекал в профиль. --domain задаёт явно.
+  export RMW_IMPLEMENTATION=rmw_zenoh_cpp
+  if [ "${DOMAIN_SET:-0}" != 1 ]; then export ROS_DOMAIN_ID=0; fi
   # Проверенный путь — ноды КЛИЕНТАМИ прямо к удалённому роутеру (mTLS+usrpwd).
   # ВНИМАНИЕ: в rmw_zenoh 0.1.11 локальный federated-router (`run.sh router`) линкуется
   # к кластеру, но ROS-граф через router↔router к локальному клиенту НЕ приходит (0 узлов).
@@ -91,7 +102,8 @@ HINT
 fi
 
 IMAGE="${IMAGE:-$PRESET_IMAGE}"
-LAUNCH="${LAUNCH_OVERRIDE:-$PRESET_LAUNCH}"
+# приоритет launch: явный --launch > LAUNCH_OVERRIDE env > пресет профиля
+LAUNCH="${LAUNCH:-${LAUNCH_OVERRIDE:-$PRESET_LAUNCH}}"
 
 # --- общие env из .env моделей (как в обоих прежних скриптах) -----------------
 MODELS_ENV_FILE="${MODELS_ENV_FILE:-$ROOT_DIR/ros_packages/.env}"
@@ -163,6 +175,15 @@ if [ -t 0 ]; then ARGS+=(-t); fi
 [ -n "${ROS_DOMAIN_ID:-}" ] && ARGS+=(-e "ROS_DOMAIN_ID=${ROS_DOMAIN_ID}")
 [ -n "${RMW_IMPLEMENTATION:-}" ] && ARGS+=(-e "RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION}")
 
+# --live: примонтировать launch-файлы из src поверх образа (правка без пересборки)
+if [ "${LIVE:-0}" = 1 ] && [ "$TARGET" = twin ]; then
+  for pkg in rds_2p rds_2p_audio rds_2p_inference rds_2p_commands; do
+    sd="$ROOT_DIR/ros_packages/src/$pkg/launch"
+    [ -d "$sd" ] && ARGS+=(-v "$sd:/opt/rds2p/install/$pkg/share/$pkg/launch:ro")
+  done
+  echo "ℹ️  --live: launch из src смонтированы поверх образа (rds_2p/…)." >&2
+fi
+
 # --- DDS сетевой профиль ------------------------------------------------------
 if [ -n "$DDS_PROFILES_FILE" ]; then
   if [ -f "$DDS_PROFILES_FILE" ]; then
@@ -213,8 +234,9 @@ fi
 
 # --- WSLg: дисплей + audio-I/O (только twin) ----------------------------------
 PULSE_FWD_PID=""
-_pulse_fwd_ready() { python3 -c "import socket;s=socket.socket();s.settimeout(0.2);s.connect(('127.0.0.1',$1))" 2>/dev/null; }
-_pulse_start_bridge() {
+_pulse_fwd_ready_tcp() { python3 -c "import socket;s=socket.socket();s.settimeout(0.2);s.connect(('127.0.0.1',$1))" 2>/dev/null; }
+# fallback: tcp-мост (TCP_NODELAY включён)
+_pulse_start_bridge_tcp() {
   local sock="$1" port="${PULSE_BRIDGE_PORT:-}" i
   if [ -z "$port" ]; then
     port="$(python3 -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1]);s.close()" 2>/dev/null || echo 4713)"
@@ -222,6 +244,12 @@ _pulse_start_bridge() {
   python3 - "$port" "$sock" >/tmp/rds2p-pulse-fwd.log 2>&1 <<'PY' &
 import socket, threading, sys
 port, sock = int(sys.argv[1]), sys.argv[2]
+def nodelay(s):
+    try:
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1<<20)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1<<20)
+    except OSError: pass
 srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 srv.bind(("127.0.0.1", port)); srv.listen(32)
 print("rds2p pulse-fwd 127.0.0.1:%d -> %s" % (port, sock), flush=True)
@@ -237,6 +265,7 @@ def fwd(a, b):
         except Exception: pass
 while True:
     c, _ = srv.accept()
+    nodelay(c)
     u = socket.socket(socket.AF_UNIX)
     try: u.connect(sock)
     except Exception: continue
@@ -245,10 +274,9 @@ while True:
 PY
   PULSE_FWD_PID=$!
   for i in $(seq 1 25); do
-    if _pulse_fwd_ready "$port"; then ARGS+=(-e "PULSE_SERVER=tcp:127.0.0.1:${port}"); return 0; fi
+    if _pulse_fwd_ready_tcp "$port"; then ARGS+=(-e "PULSE_SERVER=tcp:127.0.0.1:${port}"); return 0; fi
     sleep 0.2
   done
-  echo "⚠️  TCP-мост Pulse не поднялся на 127.0.0.1:$port (занят? нет python3?). /tmp/rds2p-pulse-fwd.log" >&2
   return 1
 }
 _pulse_cleanup() { [ -n "$PULSE_FWD_PID" ] && kill "$PULSE_FWD_PID" 2>/dev/null || true; }
@@ -264,15 +292,20 @@ if [ "$TARGET" = twin ]; then
   fi
   if [ "$AUDIO_IO" = 1 ]; then
     trap _pulse_cleanup EXIT
-    if [ -n "${PULSE_SERVER:-}" ]; then
-      case "${PULSE_SERVER}" in
-        unix:*) SOCK="${PULSE_SERVER#unix:}"; [ -S "$SOCK" ] && _pulse_start_bridge "$SOCK" || true ;;
-        *) ARGS+=(-e "PULSE_SERVER=${PULSE_SERVER}") ;;
-      esac
-    elif [ -n "${PULSE_SOCKET_PATH:-}" ]; then
-      [ -S "$PULSE_SOCKET_PATH" ] && _pulse_start_bridge "$PULSE_SOCKET_PATH" || true
-    fi
-    if [ -z "$PULSE_FWD_PID" ] && [ -n "${PULSE_SERVER:-${PULSE_SOCKET_PATH:-}}" ]; then
+    _WSLG_SOCK=""
+    case "${PULSE_SERVER:-}" in
+      unix:*) _WSLG_SOCK="${PULSE_SERVER#unix:}" ;;
+      *) [ -n "${PULSE_SOCKET_PATH:-}" ] && _WSLG_SOCK="${PULSE_SOCKET_PATH}" ;;
+    esac
+    if [ -n "$_WSLG_SOCK" ] && [ -S "$_WSLG_SOCK" ]; then
+      # TCP+NODELAY — ПРАВИЛЬНЫЙ путь для Pulse: нативный unix-протокол Pulse передаёт
+      # SHM-буферы через SCM_RIGHTS (передачу FD), которую byte-relay не умеет → "memfd
+      # expected 1 got 0" и "No PortAudio input device". По TCP Pulse идёт без SHM/FD.
+      _pulse_start_bridge_tcp "$_WSLG_SOCK" || \
+        echo "⚠️  TCP-мост Pulse не поднялся — аудио может не работать. /tmp/rds2p-pulse-fwd.log" >&2
+    elif [ -n "${PULSE_SERVER:-}" ]; then
+      ARGS+=(-e "PULSE_SERVER=${PULSE_SERVER}")   # удалённый/иной сервер — пробрасываем как есть
+    else
       echo "⚠️  Pulse-сокет не найден — аудио может не работать (запускай из сессии WSLg)." >&2
     fi
   fi
@@ -280,7 +313,7 @@ fi
 
 # twin-launch: телеоп по флагу (иначе как в LAUNCH_OVERRIDE).
 if [ "$TARGET" = twin ] && [ "$TELEOP" = 1 ] && [ -z "${LAUNCH_OVERRIDE:-}" ]; then
-  LAUNCH="ros2 launch rds_2p panda_desktop.launch.py include_teleop:=true gui:=$([ "$GUI" = 1 ] && echo true || echo false)"
+  LAUNCH="ros2 launch rds_2p virtual_panda_desktop.launch.py include_teleop:=true gui:=$([ "$GUI" = 1 ] && echo true || echo false)"
 fi
 
 # Запуск. Если поднимали pulse-мост — не exec (нужен trap для его остановки).

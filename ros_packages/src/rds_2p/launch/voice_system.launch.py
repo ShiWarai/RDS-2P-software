@@ -35,6 +35,9 @@ from launch_ros.substitutions import FindPackageShare
 
 
 def _setup(context, *_args, **_kwargs):
+    include_audio_io = context.launch_configurations.get(
+        "include_audio_io", "true").strip().lower() not in ("0", "false", "no")
+
     passthrough_audio = {
         "output_topic": LaunchConfiguration("output_topic"),
         "capturer_topic": LaunchConfiguration("capturer_topic"),
@@ -186,12 +189,22 @@ def _setup(context, *_args, **_kwargs):
         }.items(),
     )
 
-    return [audio_inc] + stt_extras + [stt_ld, paroli_ld, lip_sync_ld]
+    # include_audio_io=false → мозг (backend) не поднимает микрофон/динамик;
+    # audio.launch (player+capturer) живёт на десктопе (virtual_panda_desktop).
+    head = [audio_inc] if include_audio_io else []
+    return head + stt_extras + [stt_ld, paroli_ld, lip_sync_ld]
 
 
 def generate_launch_description():
     return LaunchDescription(
         [
+            DeclareLaunchArgument(
+                "include_audio_io",
+                default_value="true",
+                description="Поднимать аудио-I/O (audio.launch: микрофон+динамик). "
+                            "true (default) — реальная/однокорпусная панда; "
+                            "false — мозг backend (аудио на virtual_panda_desktop).",
+            ),
             DeclareLaunchArgument(
                 "output_topic",
                 default_value="/audio/output",
@@ -205,17 +218,17 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 "pulse_sink",
                 default_value="",
-                description="PULSE_SINK у плеера; пусто (default) — default sink. Робот (panda/panda_robot) передаёт es8388",
+                description="PULSE_SINK у плеера; пусто (default) — default sink. Робот (panda) через include_audio_io:=true передаёт es8388; для виртуальной панды аудио на desktop",
             ),
             DeclareLaunchArgument(
                 "output_device_name",
                 default_value="",
-                description="Подстрока выходного PortAudio-устройства; пусто (default). Робот передаёт es8388",
+                description="Подстрока выходного PortAudio-устройства; пусто (default). Реальная панда передаёт es8388",
             ),
             DeclareLaunchArgument(
                 "pulse_source",
                 default_value="",
-                description="PULSE_SOURCE у capturer; пусто (default) — default source. Робот передаёт es8388",
+                description="PULSE_SOURCE у capturer; пусто (default) — default source. Реальная панда передаёт es8388",
             ),
             DeclareLaunchArgument(
                 "enable_capturer",
