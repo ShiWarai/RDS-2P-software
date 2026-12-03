@@ -20,7 +20,8 @@
   * gui:=false — virtual_twin_sim is_sim:=true: то же, но headless,
     с cmd_vel_mux; mtf02p/face в desktop-образе не собраны и пропускаются;
   * inference_node — ONNX-политика ходьбы (/joint_commands 50Hz);
-  * include_teleop — teleop_twist_keyboard → /cmd_vel.
+  * include_teleop — teleop_twist_keyboard → /cmd_vel/keyboard (источник
+    cmd_vel_mux; при auto_follow мукс сам переключается на свежий источник).
 
 Проверка: ``ros2 node list`` покажет локальные (/motor_controller,
 /joint_to_motor_bridge, /imu_transform_publisher, /cmd_vel_mux,
@@ -66,7 +67,10 @@ def generate_launch_description():
             description="Поднимать ONNX-политику ходьбы (inference_node)"),
         DeclareLaunchArgument(
             "include_teleop", default_value="false",
-            description="Поднимать teleop_twist_keyboard → /cmd_vel"),
+            description="Поднимать teleop_twist_keyboard → источник мукса"),
+        DeclareLaunchArgument(
+            "teleop_topic", default_value="/cmd_vel/keyboard",
+            description="Топик Twist телеопа (источник cmd_vel_mux, не /cmd_vel)"),
         DeclareLaunchArgument(
             "include_audio", default_value="true",
             description="Поднимать audio.launch.py: микрофон→/audio/input, "
@@ -163,13 +167,14 @@ def generate_launch_description():
             condition=IfCondition(LaunchConfiguration("include_inference")),
         ),
 
-        # --- телеоп с клавиатуры → /cmd_vel -----------------------------------
+        # --- телеоп с клавиатуры → источник мукса /cmd_vel/keyboard ------------
         Node(
             package="teleop_twist_keyboard",
             executable="teleop_twist_keyboard",
             name="teleop_twist_keyboard",
             output="screen",
             emulate_tty=True,
+            remappings=[("cmd_vel", LaunchConfiguration("teleop_topic"))],
             condition=IfCondition(LaunchConfiguration("include_teleop")),
         ),
 

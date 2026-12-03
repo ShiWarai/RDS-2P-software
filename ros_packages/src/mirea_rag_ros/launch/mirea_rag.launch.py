@@ -60,6 +60,8 @@ def generate_launch_description():
     osm_gate_enabled = LaunchConfiguration("osm_gate_enabled")
     command_filter_enabled = LaunchConfiguration("command_filter_enabled")
     command_filter_config = LaunchConfiguration("command_filter_config")
+    stream_tts = LaunchConfiguration("stream_tts")
+    tts_min_chunk_chars = LaunchConfiguration("tts_min_chunk_chars")
 
     return LaunchDescription([
         DeclareLaunchArgument("transcription_topic",
@@ -124,6 +126,14 @@ def generate_launch_description():
             "command_filter_config", default_value="",
             description="YAML с options[].examples; пусто — panda_commands.yaml "
                         "из share/rds_2p_commands"),
+        DeclareLaunchArgument(
+            "stream_tts", default_value="true",
+            description="true:Speak по кускам (стрим); false:весь ответ одним вызовом. "
+                        "На живой панде плеер локален — стрим бесшовен; на desktop-WAN могут "
+                        "быть дыры -> там предпочтительнее false или буферize плеера"),
+        DeclareLaunchArgument(
+            "tts_min_chunk_chars", default_value="20",
+            description="Минимум символов на Speak-кусок в потоковом режиме (только при stream_tts:=true)"),
 
         Node(
             package="mirea_rag_ros",
@@ -173,6 +183,9 @@ def generate_launch_description():
                 "command_filter_enabled": ParameterValue(
                     command_filter_enabled, value_type=bool),
                 "command_filter_config": command_filter_config,
+                "stream_tts": ParameterValue(stream_tts, value_type=bool),
+                "tts_min_chunk_chars": ParameterValue(
+                    tts_min_chunk_chars, value_type=int),
             }],
         ),
     ])

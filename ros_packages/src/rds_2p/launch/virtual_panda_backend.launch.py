@@ -256,6 +256,11 @@ def generate_launch_description():
             launch_arguments={
                 "backend": "local",
                 "transcription_topic": "/audio/input/transcription",
+                # Виртуальная схема: paroli(OPi5)->WAN->desktop-плеер. Стрим по
+                # 20-симв. кускам + медленный OSM = дыры на WAN. Говорим весь
+                # ответ одним Speak (непрерывно на десктопе). На живой панде
+                # (panda.launch) остаётся дефолт mirea_rag=true.
+                "stream_tts": "false",
                 "rag_enabled": LaunchConfiguration("rag_enabled"),
                 "enable_service": "/mirea_rag/enable",
                 "ignore_command_keywords": "true",
