@@ -8,11 +8,27 @@
 |--------|------------|
 | `rds_2p` | URDF/xacro, RViz, Gazebo, мосты мотор↔суставы, вспомогательные узлы |
 | `ftservo_ros` | Контроллер сервоприводов |
-| `mpu6500_ros`, `mtf02p_ros` | IMU и дальномер |
-| `rds_2p_inference`, `rds_2p_commands`, `rds_2p_dance`, `rds_2p_audio`, `rds_2p_face`, `rds_2p_joystick`, `rds_2p_telegram_bot` | Прикладная логика и интерфейсы |
-| `ros2_perf_test` | Тесты производительности |
+| `mpu6500_ros`, `mtf02p_ros`, `orbbec_camera` (из внешнего `OrbbecSDK_ROS2`) | IMU, дальномер, камера |
+| `rds_2p_inference`, `rds_2p_commands`, `rds_2p_dance`, `rds_2p_audio`, `rds_2p_cmd_vel_mux`, `rds_2p_face`, `rds_2p_joystick`, `rds_2p_telegram_bot`, `rds_2p_vision` | Прикладная логика и интерфейсы |
+| `audio_filters`, `audio_common` (внешний) | Фильтрация аудио (RNNoise, SoXR) |
+| `vosk_ros` (внешний), `gigaam_ros` | STT: Vosk (CPU) / GigaAM (RKNN NPU) |
+| `paroli_ros` | TTS Paroli для RK3588 (ONNX + RKNN) |
+| `rkllm_ros`, `system_one_ros`, `mirea_rag_ros`, `llm_msgs_ros` | LLM/OSM/RAG: RKLLM на NPU, OSM system-one, MIREA RAG |
+| `ros_perf_test` | Тесты производительности |
 
 Подробности по отдельным пакетам — в их `README.md` внутри `src/<пакет>/`.
+
+## Модели
+
+Внешние модели (LLM, OSM/Kev, Vosk, GigaAM, Paroli, VAD, embeddings) не входят в git. Пути задаются в локальном `ros_packages/.env` (шаблон — `ros_packages/.env.example`). Из корня репозитория:
+
+```bash
+cp ros_packages/.env.example ros_packages/.env
+# отредактируйте ROS_MODELS_PATH под платформу
+set -a; source ros_packages/.env; set +a
+```
+
+В Docker `docker/run_robot.sh` монтирует `ros_packages/.env` в контейнер; `rds_2p` устанавливает его как `models.env` в share для автозагрузки из `~/.bashrc`.
 
 ## Предварительные требования
 
@@ -44,6 +60,8 @@ export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 - `ROS_DOMAIN_ID` — изоляция сетевого трафика между группами узлов
 - `RMW_IMPLEMENTATION=rmw_fastrtps_cpp` — типичный выбор для Humble
 
+Для кластера WolfpackCloud шина — **Zenoh**: `RMW_IMPLEMENTATION=rmw_zenoh_cpp`, `ROS_DOMAIN_ID=0`, inline `ZENOH_CONFIG_OVERRIDE` (конфиг клиента к роутеру). Подробности — [docker/README.md](../docker/README.md).
+
 ## Сборка вручную (без скриптов)
 
 Если не используете `build_for_desktop.sh` / `build_for_robot.sh`, из каталога `ros_packages`:
@@ -65,7 +83,7 @@ source install/setup.bash
 В `package.xml` пакет называется **`rds_2p`** (подчёркивание). Команды запуска:
 
 ```bash
-ros2 launch rds_2p display.launch.py
+ros2 launch rds_2p sim/display.launch.py
 ros2 launch rds_2p bridge_motors_to_joints.launch.py
 ```
 
@@ -99,7 +117,7 @@ ros2 launch rds_2p bridge_motors_to_joints.launch.py
 Терминал 3 — визуализация:
 
 ```bash
-ros2 launch rds_2p display.launch.py
+ros2 launch rds_2p sim/display.launch.py
 ```
 
 Дополнительно при необходимости: IMU (`mpu6500_ros`), камера Orbbec и т.д. — см. корневой `README.md` репозитория и README соответствующих пакетов.
@@ -107,10 +125,10 @@ ros2 launch rds_2p display.launch.py
 ## Визуализация и симуляция
 
 ```bash
-ros2 launch rds_2p display.launch.py
-ros2 launch rds_2p fake_imu.launch.py
-ros2 launch rds_2p gazebo_sim.launch.py
-ros2 launch rds_2p gazebo_sim.launch.py use_rviz:=true
+ros2 launch rds_2p sim/display.launch.py
+ros2 launch rds_2p sim/fake_imu.launch.py
+ros2 launch rds_2p sim/gazebo_sim.launch.py
+ros2 launch rds_2p sim/gazebo_sim.launch.py use_rviz:=true
 ```
 
 ## Публикация суставов из командной строки
@@ -137,7 +155,8 @@ ros2 run rds_2p keyframe_console.py
 
 ```
 rds_2p/
-├── launch/           # display, gazebo_sim, bridge_motors_to_joints, bridge_joints_to_motors,
+├── launch/           # panda, virtual_panda_desktop, virtual_panda_backend, display, gazebo_sim,
+│                     # bridge_motors_to_joints, bridge_joints_to_motors, voice_system,
 │                     # fake_imu, controllers, description, battery_monitor, imu_transform, …
 ├── urdf/             # rds-2p.urdf, rds-2p_ros.urdf, *.xacro
 ├── rviz/
