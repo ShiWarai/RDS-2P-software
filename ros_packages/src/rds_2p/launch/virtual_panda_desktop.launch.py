@@ -190,6 +190,7 @@ def generate_launch_description():
                 "capturer_topic": LaunchConfiguration("capturer_topic"),
                 "output_topic": LaunchConfiguration("audio_output_topic"),
                 "enable_capturer": "true",
+                "player_backend": "pulse",
                 "capturer_chunk": "4096",  # крупнее кольцо PortAudio -> нет дыр от jitter WSLg-over-TCP
             }.items(),
             condition=IfCondition(LaunchConfiguration("include_audio")),

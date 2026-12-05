@@ -101,6 +101,21 @@ def generate_launch_description():
         }.items(),
     )
 
+    # Мост motor->joint: единственная реализация кинематики ног; замыкает
+    # вирт. шину в joint-цели для твина. joint_states remapped: /joint_states
+    # публикует сам twin (из qpos MuJoCo) — единственный источник для RViz.
+    bridge_motors_to_joints_node = Node(
+        package='rds_2p',
+        executable='motor_to_joint_bridge',
+        name='motor_to_joint_bridge',
+        remappings=[('joint_states', '/sim/motor_joint_targets')],
+        parameters=[{
+            'offsets_config_file': LaunchConfiguration('offsets_config_file'),
+            'use_sim_time': LaunchConfiguration('use_sim_time'),
+        }],
+        output='screen',
+    )
+
     # Отображение: описание + RViz + TF
     # Описание робота (URDF)
     description_launch = IncludeLaunchDescription(
@@ -206,6 +221,7 @@ def generate_launch_description():
         static_transform_node,
         motor_controller_launch,
         bridge_joints_to_motors_launch,
+        bridge_motors_to_joints_node,
         virtual_twin_node_gui,
         virtual_twin_node_headless,
         dance_action_server,

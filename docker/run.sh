@@ -49,7 +49,10 @@ case "$PROFILE" in
   twin-cloud)     TARGET=twin; NPU=0; BUS=cloud; GUI=1; AUDIO_IO=1; SHM=1g
                   PRESET_IMAGE=rds2p/desktop:humble
                   # тело+голос по умолчанию: микрофон/динамик на десктопе, движки на кластере
-                  PRESET_LAUNCH="ros2 launch rds_2p virtual_panda_desktop.launch.py include_audio:=true gui:=true" ;;
+                  # control_timeout_sec 1.5: rmw_zenoh клиент гонит даже контейнерный
+                  # трафик через облачный роутер (hop ~150мс, jitter до 400мс) —
+                  # на 0.5с mux-источник «пропадает» и фаза походки сбрасывается.
+                  PRESET_LAUNCH="ros2 launch rds_2p virtual_panda_desktop.launch.py include_audio:=true gui:=true control_timeout_sec:=1.5" ;;
   router)         ACTION=router ;;
   -h|--help|help) usage; exit 0 ;;
   *) echo "неизвестный профиль: $PROFILE" >&2; usage >&2; exit 1 ;;
@@ -146,6 +149,9 @@ for kv in [x for x in flat.split(";") if x.strip()]:
 root["mode"] = "router"
 root.setdefault("connect", {})["timeout_ms"] = {"router": -1, "peer": -1, "client": 0}
 root.setdefault("listen", {})["endpoints"] = [listen]
+# локальные клиенты (твин) должны аутентичаться тем же usrpwd: словарь для
+# ВХОДЯЩИХ подключений роутера (user/password выше — это креды ИСХОДЯЩИХ в кластер)
+root.setdefault("transport", {}).setdefault("auth", {}).setdefault("usrpwd", {})["dictionary_file"] = "/opt/rds2p/tls/usrpwd.list"
 root.pop("scouting", None)      # роутер не слушает multicast-разведку
 root.pop("timestamping", None)  # inline-объект из flat-_override не валиден json5 для роутера — не нужен
 print(json.dumps(root, ensure_ascii=False, indent=2))
@@ -160,6 +166,15 @@ fi
 
 # --- базовые аргументы --------------------------------------------------------
 ARGS=(docker run --rm -i --network host --shm-size="$SHM")
+# twin: именуем контейнер и сношаем прежний — убитый CLI (SIGKILL без -t) иначе
+# оставляет сирот-твинов, которые молотят MuJoCo/zenoh/Pulse пачками.
+if [ "$TARGET" = twin ]; then
+  TWIN_NAME=rds2p-twin
+  if [ -n "$(docker ps -aq -f name="^${TWIN_NAME}$")" ]; then
+    echo "ℹ️  останавливаю прежний твин ${TWIN_NAME}" >&2; docker stop -t 3 "$TWIN_NAME" >/dev/null 2>&1 || true
+  fi
+  ARGS+=(--name "$TWIN_NAME")
+fi
 if [ "$TARGET" = robot ]; then
   [ "$PRIV" = 1 ] && ARGS+=(--privileged) && ARGS+=(--group-add audio)
   MODELS_DIR="${MODELS_DIR:-${ROS_MODELS_PATH:-}}"
@@ -175,13 +190,23 @@ if [ -t 0 ]; then ARGS+=(-t); fi
 [ -n "${ROS_DOMAIN_ID:-}" ] && ARGS+=(-e "ROS_DOMAIN_ID=${ROS_DOMAIN_ID}")
 [ -n "${RMW_IMPLEMENTATION:-}" ] && ARGS+=(-e "RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION}")
 
-# --live: примонтировать launch-файлы из src поверх образа (правка без пересборки)
+# --live: примонтировать launch/скрипты/config из src поверх образа (правка без пересборки)
 if [ "${LIVE:-0}" = 1 ] && [ "$TARGET" = twin ]; then
   for pkg in rds_2p rds_2p_audio rds_2p_inference rds_2p_commands; do
     sd="$ROOT_DIR/ros_packages/src/$pkg/launch"
     [ -d "$sd" ] && ARGS+=(-v "$sd:/opt/rds2p/install/$pkg/share/$pkg/launch:ro")
   done
-  echo "ℹ️  --live: launch из src смонтированы поверх образа (rds_2p/…)." >&2
+  for pair in \
+    "rds_2p_inference/scripts/virtual_twin_node.py:rds_2p_inference/lib/rds_2p_inference/virtual_twin_node.py" \
+    "rds_2p_audio/scripts/audio_player_pulse.py:rds_2p_audio/lib/rds_2p_audio/audio_player_pulse.py" \
+    "rds_2p_commands/rds_2p_commands/action_handlers/robot_routine_handler.py:rds_2p_commands/lib/python3.10/site-packages/rds_2p_commands/action_handlers/robot_routine_handler.py"; do
+    src="${pair%%:*}"; dst="${pair#*:}"
+    [ -f "$ROOT_DIR/ros_packages/src/$src" ] && \
+      ARGS+=(-v "$ROOT_DIR/ros_packages/src/$src:/opt/rds2p/install/$dst:ro")
+  done
+  cd_="$ROOT_DIR/ros_packages/src/rds_2p_commands/config"
+  [ -d "$cd_" ] && ARGS+=(-v "$cd_:/opt/rds2p/install/rds_2p_commands/share/rds_2p_commands/config:ro")
+  echo "ℹ️  --live: launch/скрипты/config из src смонтированы поверх образа." >&2
 fi
 
 # --- DDS сетевой профиль ------------------------------------------------------
@@ -233,54 +258,6 @@ if [ "$NPU" = 1 ]; then
 fi
 
 # --- WSLg: дисплей + audio-I/O (только twin) ----------------------------------
-PULSE_FWD_PID=""
-_pulse_fwd_ready_tcp() { python3 -c "import socket;s=socket.socket();s.settimeout(0.2);s.connect(('127.0.0.1',$1))" 2>/dev/null; }
-# fallback: tcp-мост (TCP_NODELAY включён)
-_pulse_start_bridge_tcp() {
-  local sock="$1" port="${PULSE_BRIDGE_PORT:-}" i
-  if [ -z "$port" ]; then
-    port="$(python3 -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1]);s.close()" 2>/dev/null || echo 4713)"
-  fi
-  python3 - "$port" "$sock" >/tmp/rds2p-pulse-fwd.log 2>&1 <<'PY' &
-import socket, threading, sys
-port, sock = int(sys.argv[1]), sys.argv[2]
-def nodelay(s):
-    try:
-        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1<<20)
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1<<20)
-    except OSError: pass
-srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-srv.bind(("127.0.0.1", port)); srv.listen(32)
-print("rds2p pulse-fwd 127.0.0.1:%d -> %s" % (port, sock), flush=True)
-def fwd(a, b):
-    try:
-        while True:
-            d = a.recv(65536)
-            if not d: break
-            b.sendall(d)
-    except Exception: pass
-    for s in (a, b):
-        try: s.shutdown(2)
-        except Exception: pass
-while True:
-    c, _ = srv.accept()
-    nodelay(c)
-    u = socket.socket(socket.AF_UNIX)
-    try: u.connect(sock)
-    except Exception: continue
-    threading.Thread(target=fwd, args=(c, u), daemon=True).start()
-    threading.Thread(target=fwd, args=(u, c), daemon=True).start()
-PY
-  PULSE_FWD_PID=$!
-  for i in $(seq 1 25); do
-    if _pulse_fwd_ready_tcp "$port"; then ARGS+=(-e "PULSE_SERVER=tcp:127.0.0.1:${port}"); return 0; fi
-    sleep 0.2
-  done
-  return 1
-}
-_pulse_cleanup() { [ -n "$PULSE_FWD_PID" ] && kill "$PULSE_FWD_PID" 2>/dev/null || true; }
-
 if [ "$TARGET" = twin ]; then
   if [ -n "${DISPLAY:-}" ]; then
     ARGS+=(-e "DISPLAY=$DISPLAY")
@@ -291,22 +268,23 @@ if [ "$TARGET" = twin ]; then
            -v "$XDG_RUNTIME_DIR:$XDG_RUNTIME_DIR:rw")
   fi
   if [ "$AUDIO_IO" = 1 ]; then
-    trap _pulse_cleanup EXIT
-    _WSLG_SOCK=""
-    case "${PULSE_SERVER:-}" in
-      unix:*) _WSLG_SOCK="${PULSE_SERVER#unix:}" ;;
-      *) [ -n "${PULSE_SOCKET_PATH:-}" ] && _WSLG_SOCK="${PULSE_SOCKET_PATH}" ;;
-    esac
-    if [ -n "$_WSLG_SOCK" ] && [ -S "$_WSLG_SOCK" ]; then
-      # TCP+NODELAY — ПРАВИЛЬНЫЙ путь для Pulse: нативный unix-протокол Pulse передаёт
-      # SHM-буферы через SCM_RIGHTS (передачу FD), которую byte-relay не умеет → "memfd
-      # expected 1 got 0" и "No PortAudio input device". По TCP Pulse идёт без SHM/FD.
-      _pulse_start_bridge_tcp "$_WSLG_SOCK" || \
-        echo "⚠️  TCP-мост Pulse не поднялся — аудио может не работать. /tmp/rds2p-pulse-fwd.log" >&2
+    # WSLg-официальный путь для контейнеров (microsoft/wslg Containers.md):
+    # смонтировать /mnt/wslg целиком и подключаться к нативному unix-сокету
+    # pulseaudio — SHM/memfd передаётся через SCM_RIGHTS, PCM идёт без потерь.
+    # Проверено: pactl/paplay/pacat и PortAudio-захват работают отсюда.
+    # Никаких TCP-модулей/мостов/watchdog на host-pulse не требуется.
+    if [ -S /mnt/wslg/PulseServer ]; then
+      ARGS+=(-v /mnt/wslg:/mnt/wslg -e "PULSE_SERVER=unix:/mnt/wslg/PulseServer")
+      # WSLg нативно отдаёт микрофон Windows как RDPSource (module-rdp-source).
+      if PULSE_SERVER=unix:/mnt/wslg/PulseServer pactl list short sources 2>/dev/null | grep -q "RDPSource"; then
+        ARGS+=(-e "PULSE_SOURCE=RDPSource")
+      else
+        echo "ℹ️  RDPSource не найден — capturer пойдёт в default source." >&2
+      fi
     elif [ -n "${PULSE_SERVER:-}" ]; then
-      ARGS+=(-e "PULSE_SERVER=${PULSE_SERVER}")   # удалённый/иной сервер — пробрасываем как есть
+      ARGS+=(-e "PULSE_SERVER=${PULSE_SERVER}")   # нативный Linux/иной сервер — как есть
     else
-      echo "⚠️  Pulse-сокет не найден — аудио может не работать (запускай из сессии WSLg)." >&2
+      echo "⚠️  Pulse не найден — аудио может не работать (запускай из сессии WSLg)." >&2
     fi
   fi
 fi
@@ -316,6 +294,7 @@ if [ "$TARGET" = twin ] && [ "$TELEOP" = 1 ] && [ -z "${LAUNCH_OVERRIDE:-}" ]; t
   LAUNCH="ros2 launch rds_2p virtual_panda_desktop.launch.py include_teleop:=true gui:=$([ "$GUI" = 1 ] && echo true || echo false)"
 fi
 
-# Запуск. Если поднимали pulse-мост — не exec (нужен trap для его остановки).
-if [ -n "$PULSE_FWD_PID" ]; then "${ARGS[@]}" "$IMAGE" "$LAUNCH"
-else exec "${ARGS[@]}" "$IMAGE" "$LAUNCH"; fi
+# ROS-окружение для `docker exec -it <c> bash` прописывает /entrypoint.sh
+# в /etc/bash.bashrc при старте контейнера (детерминированно, без таймера).
+
+exec "${ARGS[@]}" "$IMAGE" "$LAUNCH"

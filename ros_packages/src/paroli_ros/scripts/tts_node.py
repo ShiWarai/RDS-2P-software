@@ -300,6 +300,9 @@ class TtsNode(Node):
         self.declare_parameter("frame_id", "tts.paroli")
         self.declare_parameter("output_sample_rate", 44100)
         self.declare_parameter("chunk_frames", 4096)
+        # Преролл: первые N секунд уходят burst'ом впереди realtime, дальше темп 1x.
+        # Стопы синтеза на кластере (1.7–2.4с) не слышны как выпадения. 0 = выкл.
+        self.declare_parameter("publish_lead_sec", 2.5)
         self.declare_parameter("force_stereo", False)
         self.declare_parameter("qos_depth", 50)
         self.declare_parameter("speaker_id", -1)
@@ -563,7 +566,8 @@ class TtsNode(Node):
 
         n = mono_i16.size
         i = 0
-        t_next = time.monotonic()
+        lead = max(0.0, float(self.get_parameter("publish_lead_sec").value))
+        t_next = time.monotonic() - lead  # первые `lead` секунд уходят сразу (preread)
         while i < n:
             piece = mono_i16[i : i + chunk]
             if piece.size == 0:

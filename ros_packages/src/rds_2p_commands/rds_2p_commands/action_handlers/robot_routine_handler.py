@@ -132,9 +132,12 @@ class RobotRoutineHandler:
             "/home/orangepi/rtulab_feetech/reconnect_joystick.sh",
         )
         self.node.declare_parameter("audio_output_qos_depth", 50)
+        # Безопасный дефолт: репозиторная сим-калибровка (резолвится в
+        # share/rds_2p_commands/config/). Робот получает живой абсолютный путь
+        # явно из launch (по is_sim) — см. virtual_panda_backend/panda_commands.
         self.node.declare_parameter(
             "motor_calibrate_path",
-            "/home/orangepi/rtulab_feetech/calibrate.json",
+            "calibrate_sim.json",
         )
 
         audio_qos = QoSProfile(
@@ -426,10 +429,14 @@ class RobotRoutineHandler:
             .get_parameter_value()
             .string_value
         )
-        self._calib_params = load_calibration_json(p)
+        path = Path(p).expanduser()
+        if not path.is_absolute():
+            # относительное имя = share/rds_2p_commands/config/<имя>
+            path = self._share / "config" / p
+        self._calib_params = load_calibration_json(str(path))
         if self._calib_params is None:
             self.node.get_logger().warn(
-                f"motor_calibrate_path не загружен ({p}) — логируем только нормализованные доли"
+                f"motor_calibrate_path не загружен ({path}) — логируем только нормализованные доли"
             )
         return self._calib_params
 

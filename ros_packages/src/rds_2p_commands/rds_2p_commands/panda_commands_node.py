@@ -67,11 +67,6 @@ class PandaCommandsNode(Node):
         self.declare_parameter('interrupt_keywords', 'стоп,хватит')
         self.declare_parameter('wake_word_required', True)
         self.declare_parameter('osm_timeout_sec', 15.0)
-        self.declare_parameter(
-            'question_prefilter_regex',
-            r'(?i)\b(?:кто|что|где|когда|почему|зачем|как|какой|какая|какие|'
-            r'каких|сколько|расскажи|расскажите|подскажи|подскажите|чем|куда|'
-            r'откуда|чей|чья|чьи)\b')
         # STT может съесть «панда» целиком. Тогда не отбрасываем фразу сразу,
         # а даём OSM решить, команда это или нет (это не regex-фолбэк).
         self.declare_parameter('wake_optional_for_commands', True)
@@ -92,10 +87,6 @@ class PandaCommandsNode(Node):
         self._cooldown_sec = max(0.0, self._param_double('post_action_cooldown_sec'))
         self._wake_required = self._param_bool('wake_word_required')
         self._osm_timeout = max(1.0, self._param_double('osm_timeout_sec'))
-        try:
-            self._question_re = re.compile(self._param_str('question_prefilter_regex'))
-        except re.error:
-            self._question_re = re.compile(r'(?i)\bкто\b')
         self._wake_optional = self._param_bool('wake_optional_for_commands')
         try:
             self._wake_re = re.compile(self._param_str('wake_word_regex'))
@@ -238,13 +229,6 @@ class PandaCommandsNode(Node):
             if not bare:
                 self.get_logger().info(f"Пропуск: только обращение — «{raw}»")
                 return
-
-        # Вопросы обрабатывает RAG. Без этого panda_commands и RAG одновременно
-        # зовут OSM, сериализуются на NPU и RAG-гат ловит таймаут.
-        if self._question_re.search(text):
-            self.get_logger().info(
-                f"Похоже на вопрос — оставляю RAG, не зову OSM: «{text}»")
-            return
 
         if time.monotonic() < self._cooldown_until:
             self.get_logger().info('Пропуск: пауза после сценария')

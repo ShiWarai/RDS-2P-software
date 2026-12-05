@@ -121,6 +121,20 @@ def generate_launch_description():
             "rag_enabled", default_value="true",
             description="Начальное состояние входа RAG (сервис /mirea_rag/enable)"),
         DeclareLaunchArgument(
+            # Средо-безопасный дефолт: сим/облако (is_sim:=true) берут репозиторную
+            # calibrate_sim.json (1-в-1 с MuJoCo-сценой); реальная панда (is_sim:=false)
+            # — живую калибровку OPi. Иначе systemd-путь робота (panda_robot→backend)
+            # молча грузил сим-калибровку на живое железо.
+            "motor_calibrate_path",
+            default_value=PythonExpression([
+                "'calibrate_sim.json' if '", LaunchConfiguration("is_sim"),
+                "'.lower() == 'true' else "
+                "'/home/orangepi/rtulab_feetech/calibrate.json'"]),
+            description="Калибровка серво для /motors/commands (норма→регистр). "
+                        "Относительное имя = share/rds_2p_commands/config/<имя>; "
+                        "абсолютный путь — живая калибровка Panda-OPi. По умолчанию: "
+                        "is_sim:=true → calibrate_sim.json, иначе → калибр OPi"),
+        DeclareLaunchArgument(
             "local_search_backend", default_value="bundle",
             description="bundle — локальный BM25; api — удалённый /search"),
         DeclareLaunchArgument(
@@ -225,6 +239,7 @@ def generate_launch_description():
                 "config_file": LaunchConfiguration("commands_config"),
                 "transcription_topics": "['/audio/input/transcription']",
                 "command_debounce_sec": "3.0",
+                "motor_calibrate_path": LaunchConfiguration("motor_calibrate_path"),
             }.items(),
             condition=IfCondition(PythonExpression([
                 "'", LaunchConfiguration("commands_mode"), "' == 'regex'"])),
@@ -242,6 +257,7 @@ def generate_launch_description():
                 "system_one_service": "/system_one/ask",
                 "min_confidence": LaunchConfiguration("osm_min_confidence"),
                 "log_level": LaunchConfiguration("commands_log_level"),
+                "motor_calibrate_path": LaunchConfiguration("motor_calibrate_path"),
             }.items(),
             condition=IfCondition(PythonExpression([
                 "'", LaunchConfiguration("commands_mode"), "' == 'osm'"])),

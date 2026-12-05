@@ -32,6 +32,12 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'motor_config_file', default_value='',
             description='YAML ftservo_ros для units→rad; пусто — config_example.yaml'),
+        DeclareLaunchArgument(
+            'motor_calibrate_path',
+            default_value='calibrate_sim.json',
+            description='Калибровка серво (норма→регистр); относительное имя — '
+                        'из share/rds_2p_commands/config/. Робот получает живой путь '
+                        'явно из виртуального бэкенда (по is_sim).'),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource([
                 get_package_share_directory('rds_2p_commands'),
@@ -40,6 +46,7 @@ def generate_launch_description():
                 'log_level': LaunchConfiguration('log_level'),
                 'publish_motor_positions': LaunchConfiguration('publish_motor_positions'),
                 'motor_config_file': LaunchConfiguration('motor_config_file'),
+                'motor_calibrate_path': LaunchConfiguration('motor_calibrate_path'),
             }.items(),
         ),
         IncludeLaunchDescription(

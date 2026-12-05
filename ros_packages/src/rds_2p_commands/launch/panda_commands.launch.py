@@ -96,6 +96,12 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'log_level', default_value='info',
             description='Уровень логирования: debug, info, warn, error, fatal'),
+        DeclareLaunchArgument(
+            'motor_calibrate_path',
+            default_value='calibrate_sim.json',
+            description='Калибровка серво (норма→регистр); относительное имя — '
+                        'из share/rds_2p_commands/config/. Робот получает живой путь '
+                        'явно из виртуального бэкенда (по is_sim).'),
     ]
 
     system_one_launch = IncludeLaunchDescription(
@@ -123,6 +129,7 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('include_action_server')),
         launch_arguments={
             'log_level': LaunchConfiguration('log_level'),
+            'motor_calibrate_path': LaunchConfiguration('motor_calibrate_path'),
         }.items(),
     )
 

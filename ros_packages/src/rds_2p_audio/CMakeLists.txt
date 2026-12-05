@@ -42,6 +42,13 @@ install(PROGRAMS
   RENAME music_player.py
 )
 
+# WSLg/desktop плеер: pacat --raw (обычный libpulse-клиент, не роняет WSLg-pulse).
+install(PROGRAMS
+  scripts/audio_player_pulse.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME audio_player_pulse.py
+)
+
 # Установка launch файлов
 install(DIRECTORY launch
   DESTINATION share/${PROJECT_NAME}

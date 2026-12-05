@@ -89,6 +89,37 @@ LAUNCH_OVERRIDE="ros2 launch rds_2p virtual_panda_desktop.launch.py" docker/run_
 ```
 Аргументы (`gui`, `headless`, `include_teleop`, …) — в `ros_packages/src/rds_2p/launch/README.md`.
 
+### Аудио (desktop-twin, WSLg)
+WSLg-мультимедиа идёт через RDP-канал FreeRDP; он нестабилен (периодически
+пересоздаёт `pulseaudio`-демон, из-за чего рвёт TCP-клиентов). Поэтому на desktop
+используется **официальный WSLg-путь** (microsoft/wslg Containers.md), а не самописные
+мосты:
+
+- **Транспорт** — `docker/run.sh` (twin/twin-cloud) монтирует `/mnt/wslg` целиком и
+  ставит `PULSE_SERVER=unix:/mnt/wslg/PulseServer`. Это нативный unix-протокол Pulse:
+  SHM/memfd передаётся через `SCM_RIGHTS`, PCM идёт без потерь. Никаких
+  `module-native-protocol-tcp`, byte-relay-мостов или watchdog — демон при рестарте
+  ничего не «теряет», потому что TCP не используется.
+- **Захват (`audio_capturer`)** — `PULSE_SOURCE=RDPSource` (микрофон Windows нативно
+  отдаётся WSLg как `module-rdp-source`). На нативном Linux (без WSLg) — default source.
+- **Воспроизведение (`/audio/output`)** — `player_backend:=pulse` (см.
+  `rds_2p_audio/launch/audio.launch.py`) → `audio_player_pulse.py`: `pacat --raw`
+  обычный libpulse-клиент (не PortAudio-mmap, не tunnel-sink), numpy-декод (не держит
+  GIL). Анти-underrun решается **на источнике**: `paroli.publish_lead_sec` шлёт первые
+  ~2.5с чанков впереди realtime, поэтому буфер всегда полон и краткие стопы синтеза
+  (NPU/GIL на кластере) не слышны. Клиенту остаётся фикс. `player_lead_ms` для чистого
+  старта; на паузах подливается тишина, чтобы RDP-канал не переходил в простое (треск).
+  Пока кластерный `paroli` не обновился, `player_lead_ms` временно 2500 (см. PLAN.md).
+
+Диагностика (при запущенном `rds2p-twin`):
+```bash
+docker exec rds2p-twin ros2 topic hz /audio/input     # ~42Гц = захват живой
+docker exec rds2p-twin ros2 topic hz /audio/output    # >0 = TTS-чанки идут
+docker logs rds2p-twin 2>&1 | grep -aiE "pacat died|queue full"  # следы стопов/рестартов
+```
+Если на входе «цифровая тишина» при живой речи — проверь на Windows громкость входа
+и «улучшения звука» (шумодав) у микрофона.
+
 ### Проверка (live-верификация twin)
 1. **Импорт playground внутри образа:**
    ```bash

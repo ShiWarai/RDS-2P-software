@@ -7,6 +7,7 @@ This script is part of rds_2p_inference package and runs in headless mode by def
 
 import sys
 import os
+import math
 import time
 import argparse
 from etils import epath
@@ -44,6 +45,11 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy, HistoryPolicy
 from sensor_msgs.msg import JointState, Imu
+from nav_msgs.msg import Odometry
+from ftservo_ros.msg import MotorParams, MotorJointMapping
+
+
+
 
 _HERE = epath.Path(__file__).parent
 
@@ -102,7 +108,8 @@ def rotation_matrix_to_quaternion(R):
 ros_node = None
 sim_data_cache = {
     'imu_msg': None,
-    'joint_states_msg': None
+    'joint_states_msg': None,
+    'odom_msg': None
         }
 
 
@@ -114,6 +121,24 @@ class VirtualTwinNode(Node):
         
         self.joint_names = joint_names
         self.joint_commands_received = np.zeros(12, dtype=np.float32)
+        # MuJoCo = физические сервы + тело. Два входа, как на реальном роботе:
+        # 1) /joint_commands (политика/телеоп) → ctrl напрямую (один хоп,
+        #    быстрая локальная петля — политика тренировалась на этом);
+        # 2) canned-позы (canned pose) → /motors/commands → виртуальная шина
+        #    (motor_controller is_sim) → /motors/states → motor_to_joint_bridge
+        #    (единственная реализация кинематики) → его joint-цели → ctrl.
+        # /motors/params enable=0 per-motor: серво держит последнюю применённую
+        # цель и игнорирует новые (семантика motor_controller/stop_drivers).
+        self._jc_time = 0.0
+        self._motor_enabled = {}
+        self._motor_to_joint = {}
+        self._joint_to_motor = {}
+        self._fk_target = np.full(len(joint_names), np.nan, dtype=np.float32)
+        self._joint_index = {j: i for i, j in enumerate(joint_names)}
+        self._applied = np.zeros(12, dtype=np.float32)
+        self._gain0 = None
+        self._bias0 = None
+        self._torque_prev = None
         
         # Optimized QoS for minimal latency
         # BEST_EFFORT для IMU (высокая частота, допустима потеря данных)
@@ -146,6 +171,43 @@ class VirtualTwinNode(Node):
             self.joint_commands_callback,
             self.command_qos
         )
+
+        # Моторная шина (canned-позы из unified_action_server, в т.ч. из облака).
+        self.motor_mapping_sub = self.create_subscription(
+            MotorJointMapping,
+            '/motors/joint_mapping',
+            self.motor_mapping_callback,
+            QoSProfile(
+                reliability=ReliabilityPolicy.RELIABLE,
+                durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                history=HistoryPolicy.KEEP_LAST,
+                depth=1,
+            ),
+        )
+        self.declare_parameter(
+            'motor_joint_targets_topic', '/sim/motor_joint_targets')
+        self.motor_joint_targets_sub = self.create_subscription(
+            JointState,
+            self.get_parameter('motor_joint_targets_topic').value,
+            self.motor_joint_targets_callback,
+            QoSProfile(
+                reliability=ReliabilityPolicy.BEST_EFFORT,
+                durability=DurabilityPolicy.VOLATILE,
+                history=HistoryPolicy.KEEP_LAST,
+                depth=1,
+            ),
+        )
+        self.motor_params_sub = self.create_subscription(
+            MotorParams,
+            '/motors/params',
+            self.motor_params_callback,
+            QoSProfile(
+                reliability=ReliabilityPolicy.RELIABLE,
+                durability=DurabilityPolicy.VOLATILE,
+                history=HistoryPolicy.KEEP_LAST,
+                depth=5,
+            ),
+        )
         
         # Publishers for sensor data
         self.imu_pub = self.create_publisher(
@@ -160,6 +222,13 @@ class VirtualTwinNode(Node):
             '/joint_states',
             self.joint_states_qos
         )
+
+        # Виртуальный одометр = mtf02p на железе: позиция/скорость базы из физики.
+        self.odom_pub = self.create_publisher(
+            Odometry,
+            '/odom/raw',
+            self.sensor_qos
+        )
         
         self.get_logger().info('Simulation Node started')
         
@@ -173,6 +242,71 @@ class VirtualTwinNode(Node):
         """Callback for /joint_commands messages."""
         if len(msg.position) >= 12:
             self.joint_commands_received = np.array(msg.position[:12], dtype=np.float32)
+            self._jc_time = time.monotonic()
+
+    def motor_mapping_callback(self, msg: MotorJointMapping):
+        self._motor_to_joint = {
+            int(b.motor_id): b.joint_name for b in msg.bindings}
+        self._joint_to_motor = {
+            b.joint_name: int(b.motor_id) for b in msg.bindings}
+
+    def motor_joint_targets_callback(self, msg: JointState):
+        # Joint-цели от motor_to_joint_bridge: углы уже нормализованы мостом
+        # (ось/реверс/FK голеней) — берём как есть, gate по enable в compute_ctrl.
+        pos = msg.position
+        for i, name in enumerate(msg.name):
+            j = self._joint_index.get(str(name))
+            if j is None or i >= len(pos):
+                continue
+            self._fk_target[j] = float(pos[i])
+
+    def motor_params_callback(self, msg: MotorParams):
+        for param in msg.params:
+            self._motor_enabled[int(param.motor_id)] = bool(param.enabled)
+
+    def apply_torque_state(self, model) -> None:
+        """enable=0 → серво обесточены (gain/bias-пружина = 0): сустав живой,
+        тело оседает под гравитацией — ровно как stop_drivers на железе.
+        enable=1 → штатные усиления возвращаются."""
+        if not self.joint_names:
+            return
+        want = np.array([
+            self._motor_enabled.get(self._joint_to_motor.get(j), True)
+            if self._joint_to_motor.get(j) is not None else True
+            for j in self.joint_names], dtype=bool)
+        if self._gain0 is None:
+            self._gain0 = model.actuator_gainprm[:, 0].copy()
+            self._bias0 = model.actuator_biasprm[:, 1].copy()
+            self._torque_prev = want
+            return
+        if self._torque_prev is not None and np.array_equal(want, self._torque_prev):
+            return
+        for i, enabled in enumerate(want):
+            if not enabled:
+                model.actuator_gainprm[i, 0] = 0.0
+                model.actuator_biasprm[i, 1] = 0.0
+            else:
+                model.actuator_gainprm[i, 0] = self._gain0[i]
+                model.actuator_biasprm[i, 1] = self._bias0[i]
+        self._torque_prev = want
+
+    def compute_ctrl(self) -> np.ndarray:
+        """Приоритет: свежая joint-политика > поза с моторной шины > удержание.
+
+        disabled-мотор держит последнюю применённую цель (torque off semantics).
+        """
+        out = self._applied.copy()
+        joint_fresh = (time.monotonic() - self._jc_time) < 0.6
+        for i, jname in enumerate(self.joint_names):
+            motor_id = self._joint_to_motor.get(jname)
+            enabled = True if motor_id is None else self._motor_enabled.get(motor_id, True)
+            if enabled and joint_fresh:
+                out[i] = self.joint_commands_received[i]
+            elif enabled and not math.isnan(float(self._fk_target[i])):
+                out[i] = float(self._fk_target[i])
+            # !enabled → держим out[i] = _applied[i] (freeze), как снятый момент
+        self._applied = out
+        return out
 
     def publish_timer_callback(self):
         """Publish sensor data from simulation cache."""
@@ -184,6 +318,9 @@ class VirtualTwinNode(Node):
             # Обновляем временную метку joint_states (критично для robot_state_publisher!)
             sim_data_cache['joint_states_msg'].header.stamp = self.get_clock().now().to_msg()
             self.joint_states_pub.publish(sim_data_cache['joint_states_msg'])
+        if sim_data_cache['odom_msg'] is not None:
+            sim_data_cache['odom_msg'].header.stamp = self.get_clock().now().to_msg()
+            self.odom_pub.publish(sim_data_cache['odom_msg'])
 
 
 def setup_simulation():
@@ -209,7 +346,8 @@ def setup_simulation():
         
         # Read joint commands from ROS2
         if ros_node is not None:
-            data.ctrl[:] = ros_node.joint_commands_received
+            ros_node.apply_torque_state(model)
+            data.ctrl[:] = ros_node.compute_ctrl()
         
         # Extract and cache sensor data at control frequency (50 Hz)
         gyro = data.sensor("base_link_gyro").data
@@ -245,7 +383,22 @@ def setup_simulation():
         joint_states_msg.velocity = data.qvel[6:].tolist()
         joint_states_msg.effort = []
         
+        odom_msg = Odometry()
+        odom_msg.header.frame_id = 'odom_link'
+        odom_msg.child_frame_id = 'base_link'
+        odom_msg.pose.pose.position.x = float(data.qpos[0])
+        odom_msg.pose.pose.position.y = float(data.qpos[1])
+        odom_msg.pose.pose.position.z = float(data.qpos[2])
+        odom_msg.pose.pose.orientation.w = float(data.qpos[3])
+        odom_msg.pose.pose.orientation.x = float(data.qpos[4])
+        odom_msg.pose.pose.orientation.y = float(data.qpos[5])
+        odom_msg.pose.pose.orientation.z = float(data.qpos[6])
+        odom_msg.twist.twist.linear.x = float(data.qvel[0])
+        odom_msg.twist.twist.linear.y = float(data.qvel[1])
+        odom_msg.twist.twist.linear.z = float(data.qvel[2])
+
         # Update cache (ROS2 timer will publish)
+        sim_data_cache['odom_msg'] = odom_msg
         sim_data_cache['imu_msg'] = imu_msg
         sim_data_cache['joint_states_msg'] = joint_states_msg
     
@@ -302,7 +455,7 @@ def main():
     parser = argparse.ArgumentParser(description='ROS2 MuJoCo simulation node for RDS-2P robot')
     parser.add_argument('--headless', action='store_true', default=False,
                         help='Run simulation without graphics (headless mode)')
-    args = parser.parse_args()
+    args, _ = parser.parse_known_args()
     
     # Initialize ROS2
     rclpy.init()

@@ -34,35 +34,59 @@ def _opaque_audio_nodes(context, *_args, **_kwargs):
         # Пин микрофона к конкретному Pulse-source (робот: es8388). Пусто на
         # desktop → PortAudio берёт default source (WSLg Pulse), не ломаясь.
         actions.append(SetEnvironmentVariable("PULSE_SOURCE", pulse_source))
-    audio_player_node = Node(
-        package="rds_2p_audio",
-        executable="audio_player_node",
-        name="audio_player",
-        output="screen",
-        parameters=[{
-            "topic": LaunchConfiguration("output_topic"),
-            "device": ParameterValue(LaunchConfiguration("output_device"), value_type=int),
-            "device_name": LaunchConfiguration("output_device_name"),
-            "pulse_sink": LaunchConfiguration("pulse_sink"),
-            "channels": ParameterValue(LaunchConfiguration("output_channels"), value_type=int),
-            "output_sample_rate": ParameterValue(
-                LaunchConfiguration("output_sample_rate"), value_type=int
-            ),
-            "block_ms": ParameterValue(LaunchConfiguration("block_ms"), value_type=float),
-            "latency_ms": ParameterValue(LaunchConfiguration("latency_ms"), value_type=float),
-            "preroll_ms": ParameterValue(LaunchConfiguration("preroll_ms"), value_type=float),
-            "source_evict_sec": ParameterValue(
-                LaunchConfiguration("source_evict_sec"), value_type=float
-            ),
-            "max_source_buffer_sec": ParameterValue(
-                LaunchConfiguration("max_source_buffer_sec"), value_type=float
-            ),
-            "qos_depth": ParameterValue(LaunchConfiguration("qos_depth"), value_type=int),
-            "master_gain": ParameterValue(
-                LaunchConfiguration("master_gain"), value_type=float),
-        }],
-        emulate_tty=True,
-    )
+    backend = str(context.launch_configurations.get("player_backend", "portaudio")).strip().lower()
+    if backend == "pulse":
+        # WSLg/desktop: pacat --raw (обычный libpulse-клиент). C++ PortAudio-плеер
+        # молчит с pulse на WSLg (ALSA-mmap, проверено) — потому отдельный бэкенд.
+        # player_lead_ms: статичный преролл клиента. 2500мс пока кластерный
+        # paroli не развёз publish_lead_sec (pre-buffer на источнике); после
+        # деплоя кластера снизить до 300.
+        audio_player_node = Node(
+            package="rds_2p_audio",
+            executable="audio_player_pulse.py",
+            name="audio_player",
+            output="screen",
+            parameters=[{
+                "topic": LaunchConfiguration("output_topic"),
+                "pulse_sink": LaunchConfiguration("pulse_sink"),
+                "master_gain": ParameterValue(LaunchConfiguration("master_gain"), value_type=float),
+                "qos_depth": ParameterValue(LaunchConfiguration("qos_depth"), value_type=int),
+                "lead_ms": ParameterValue(LaunchConfiguration("player_lead_ms"), value_type=int),
+            }],
+            emulate_tty=True,
+            respawn=True,
+            respawn_delay=1.0,
+        )
+    else:
+        audio_player_node = Node(
+            package="rds_2p_audio",
+            executable="audio_player_node",
+            name="audio_player",
+            output="screen",
+            parameters=[{
+                "topic": LaunchConfiguration("output_topic"),
+                "device": ParameterValue(LaunchConfiguration("output_device"), value_type=int),
+                "device_name": LaunchConfiguration("output_device_name"),
+                "pulse_sink": LaunchConfiguration("pulse_sink"),
+                "channels": ParameterValue(LaunchConfiguration("output_channels"), value_type=int),
+                "output_sample_rate": ParameterValue(
+                    LaunchConfiguration("output_sample_rate"), value_type=int
+                ),
+                "block_ms": ParameterValue(LaunchConfiguration("block_ms"), value_type=float),
+                "latency_ms": ParameterValue(LaunchConfiguration("latency_ms"), value_type=float),
+                "preroll_ms": ParameterValue(LaunchConfiguration("preroll_ms"), value_type=float),
+                "source_evict_sec": ParameterValue(
+                    LaunchConfiguration("source_evict_sec"), value_type=float
+                ),
+                "max_source_buffer_sec": ParameterValue(
+                    LaunchConfiguration("max_source_buffer_sec"), value_type=float
+                ),
+                "qos_depth": ParameterValue(LaunchConfiguration("qos_depth"), value_type=int),
+                "master_gain": ParameterValue(
+                    LaunchConfiguration("master_gain"), value_type=float),
+            }],
+            emulate_tty=True,
+        )
 
     if not enable_capturer:
         return actions + [audio_player_node]
@@ -95,6 +119,22 @@ def generate_launch_description():
         "output_topic",
         default_value="/audio/output",
         description="Шина воспроизведения AudioStamped (контрактный frame_id + rate)",
+    ),
+    DeclareLaunchArgument(
+        "player_backend",
+        default_value="portaudio",
+        description=(
+            "portaudio — C++ микшер (робот: ALSA es8388); pulse — pacat --raw "
+            "обычный клиент (desktop/WSLg: C++ PortAudio молчит с pulse через ALSA-mmap)"
+        ),
+    ),
+    DeclareLaunchArgument(
+        "player_lead_ms",
+        default_value="2500",
+        description=(
+            "Статичный преролл клиента, мс. 2500 = защита от стопов publish-цикла "
+            "paroli на кластере; после деплоя publish_lead_sec (pre-buffer источника) → 300"
+        ),
     ),
         DeclareLaunchArgument(
             "output_device",

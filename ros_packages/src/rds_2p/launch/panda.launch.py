@@ -73,6 +73,14 @@ def generate_launch_description():
         DeclareLaunchArgument("interface", default_value="/dev/ttyS7"),
         DeclareLaunchArgument("is_sim", default_value="false"),
         DeclareLaunchArgument(
+            "motor_calibrate_path",
+            default_value=PythonExpression([
+                "'calibrate_sim.json' if '", LaunchConfiguration("is_sim"),
+                "'.lower() == 'true' else "
+                "'/home/orangepi/rtulab_feetech/calibrate.json'"]),
+            description="Калибровка серво для /motors/commands (норма→регистр): "
+                        "is_sim:=true → calibrate_sim.json, иначе → калибр OPi"),
+        DeclareLaunchArgument(
             "include_base", default_value="true",
             description="Поднимать virtual_twin_sim (motor_controller, bridge, "
                         "MuJoCo: /imu + /joint_states)"),
@@ -253,6 +261,7 @@ def generate_launch_description():
                 "config_file": LaunchConfiguration("commands_config"),
                 "transcription_topics": "['/audio/input/transcription']",
                 "command_debounce_sec": "3.0",
+                "motor_calibrate_path": LaunchConfiguration("motor_calibrate_path"),
             }.items(),
             condition=IfCondition(PythonExpression([
                 "'", LaunchConfiguration("commands_mode"), "' == 'regex'"])),
@@ -270,6 +279,7 @@ def generate_launch_description():
                 "system_one_service": "/system_one/ask",
                 "min_confidence": LaunchConfiguration("osm_min_confidence"),
                 "log_level": LaunchConfiguration("commands_log_level"),
+                "motor_calibrate_path": LaunchConfiguration("motor_calibrate_path"),
             }.items(),
             condition=IfCondition(PythonExpression([
                 "'", LaunchConfiguration("commands_mode"), "' == 'osm'"])),

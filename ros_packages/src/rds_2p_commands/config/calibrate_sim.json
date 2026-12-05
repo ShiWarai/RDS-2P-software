@@ -1,0 +1,67 @@
+{
+  "_comment": "Калибровка серво (норма→регистр): окна min/max с робота, сверены 1-в-1 с таблицей MOTORS проверенной MuJoCo-сцены experiments/rds-2p_mujoco_wasm (src/sim/motorAngles.js). Порядок id 1..12 = fl,fr,bl,br x block,hip,shin; zero_offset/reversed — ftservo_ros/config/config_example.yaml, оси — rds_2p/config/joint_offsets_example.yaml.",
+  "leg_1": {
+    "positions": {
+      "device_id-1": {
+        "min": 409,
+        "max": 590
+      },
+      "device_id-2": {
+        "min": 424,
+        "max": 581
+      },
+      "device_id-3": {
+        "min": 390,
+        "max": 632
+      }
+    }
+  },
+  "leg_2": {
+    "positions": {
+      "device_id-4": {
+        "min": 427,
+        "max": 620
+      },
+      "device_id-5": {
+        "min": 451,
+        "max": 627
+      },
+      "device_id-6": {
+        "min": 458,
+        "max": 641
+      }
+    }
+  },
+  "leg_3": {
+    "positions": {
+      "device_id-7": {
+        "min": 422,
+        "max": 602
+      },
+      "device_id-8": {
+        "min": 450,
+        "max": 600
+      },
+      "device_id-9": {
+        "min": 292,
+        "max": 584
+      }
+    }
+  },
+  "leg_4": {
+    "positions": {
+      "device_id-10": {
+        "min": 428,
+        "max": 610
+      },
+      "device_id-11": {
+        "min": 455,
+        "max": 613
+      },
+      "device_id-12": {
+        "min": 470,
+        "max": 647
+      }
+    }
+  }
+}

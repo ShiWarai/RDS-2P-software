@@ -70,3 +70,4 @@ htmlcov/
 docker/zenoh/wolfpackcloud.env
 /*.wav
 /record_mic.wav
+recordings/

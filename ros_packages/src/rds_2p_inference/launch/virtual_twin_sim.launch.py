@@ -147,6 +147,20 @@ def generate_launch_description():
         }.items()
     )
     
+    # Bridge motors→joints: единственная реализация кинематики ног. В симе
+    # замкнёт шину: /motors/states (вирт. motor_controller) → joint-цели.
+    # Выход remapped: /joint_states публикует сам twin (из qpos MuJoCo).
+    bridge_motors_to_joints_node = Node(
+        package='rds_2p',
+        executable='motor_to_joint_bridge',
+        name='motor_to_joint_bridge',
+        remappings=[('joint_states', '/sim/motor_joint_targets')],
+        parameters=[{
+            'offsets_config_file': LaunchConfiguration('offsets_config_file'),
+        }],
+        output='screen',
+    )
+    
     # Примечание: IMU трансформации и статические трансформации должны запускаться
     # отдельно черезsim/display.launch.py, чтобы избежать дублирования трансформаций
     
@@ -247,6 +261,7 @@ def generate_launch_description():
         # Launch файлы и процессы
         motor_controller_launch,
         bridge_joints_to_motors_launch,
+        bridge_motors_to_joints_node,
         mtf02p_odom_with_fusion_launch,  # Одометрия MTF-02P с слиянием IMU (публикует /odom/raw и /odom)
         virtual_twin_node,
         

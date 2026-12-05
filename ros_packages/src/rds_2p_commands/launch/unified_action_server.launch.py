@@ -98,6 +98,13 @@ def generate_launch_description():
         default_value='',
         description='YAML ftservo_ros для пересчёта units→rad; пусто — config_example.yaml пакета',
     )
+    motor_calibrate_path_arg = DeclareLaunchArgument(
+        'motor_calibrate_path',
+        default_value='calibrate_sim.json',
+        description='Калибровка серво (норма→регистр). Абсолютный путь — с робота '
+                    '(пробрасывается из виртуального бэкенда по is_sim); относительное '
+                    'имя резолвится в share/rds_2p_commands/config/',
+    )
 
     # Unified action server node
     unified_action_server_node = Node(
@@ -130,6 +137,7 @@ def generate_launch_description():
                 LaunchConfiguration('publish_motor_positions'), value_type=bool
             ),
             'motor_config_file': LaunchConfiguration('motor_config_file'),
+            'motor_calibrate_path': LaunchConfiguration('motor_calibrate_path'),
         }],
         arguments=['--ros-args', '--log-level', LaunchConfiguration('log_level')],
         emulate_tty=True
@@ -149,6 +157,7 @@ def generate_launch_description():
         wav_peak_norm_arg,
         publish_motor_positions_arg,
         motor_config_file_arg,
+        motor_calibrate_path_arg,
         unified_action_server_node,
     ])
 

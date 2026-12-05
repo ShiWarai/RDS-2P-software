@@ -94,6 +94,7 @@ FROM ${ROS_BASE} AS runtime
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libasound2 libasound2-plugins libpulse0 libsoxr0 libportaudio2 libwebrtc-audio-processing1 libglfw3 \
+      pulseaudio-utils \
       libgl1 libglu1-mesa libegl1 libgles2 \
       libx11-6 libxrandr2 libxi6 libxxf86vm1 libxcursor1 libxinerama1 libxkbcommon0 \
       libwayland-client0 libglib2.0-0 \
