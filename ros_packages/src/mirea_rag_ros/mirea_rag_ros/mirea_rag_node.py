@@ -16,11 +16,10 @@
 до конца озвучки куска, поэтому куски звучат по порядку без наложений.
 stream_tts:=false возвращает прежний режим «весь ответ одним вызовом».
 
-Глушение собственного эха (то, что просил заказчик): пока идёт генерация и
-произнесение, узел флаг `_busy` и новые транскрипции отбрасывает; в момент,
-когда последний кусок произнесён, фиксируется `_speech_end`, и ещё
-SPEAK_ECHO_SECONDS (по умолчанию 3 с) любая транскрипция игнорируется — это
-«хвост» голоса, который робот поймал своим микрофоном.
+Глушение собственного эха: эхо робота вычитается по источнику (audio_aec по
+эталону /audio/played), поэтому микрофон остаётся живым. Здесь ``_busy``
+держит лишь «думает/говорит» и отбрасывает транскрипции, пришедшие до конца
+ответа; ``speak_echo_seconds`` по умолчанию 0.
 """
 import os
 import re
@@ -172,7 +171,7 @@ class MireaRagNode(Node):
 
         self.declare_parameter("transcription_topic", "/audio/input/transcription")
         self.declare_parameter("speak_service", "/audio/output/speak")
-        self.declare_parameter("speak_echo_seconds", 3.0)
+        self.declare_parameter("speak_echo_seconds", 0.0)
         self.declare_parameter("tts_volume", 3.0)
         self.declare_parameter("min_query_chars", 2)
         self.declare_parameter("service_call_timeout", 5.0)

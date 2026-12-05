@@ -301,8 +301,9 @@ class TtsNode(Node):
         self.declare_parameter("output_sample_rate", 44100)
         self.declare_parameter("chunk_frames", 4096)
         # Преролл: первые N секунд уходят burst'ом впереди realtime, дальше темп 1x.
-        # Стопы синтеза на кластере (1.7–2.4с) не слышны как выпадения. 0 = выкл.
-        self.declare_parameter("publish_lead_sec", 2.5)
+        # Preread для DDS/audio_player: 0.2с давал partial-подрывы буфера,
+        # 2.5с уводил липсинк вперёд. 0.5 — компромисс.
+        self.declare_parameter("publish_lead_sec", 0.5)
         self.declare_parameter("force_stereo", False)
         self.declare_parameter("qos_depth", 50)
         self.declare_parameter("speaker_id", -1)

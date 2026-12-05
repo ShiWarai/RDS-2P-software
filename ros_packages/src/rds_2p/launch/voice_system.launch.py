@@ -31,6 +31,7 @@ from launch.actions import (
 )
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -49,6 +50,7 @@ def _setup(context, *_args, **_kwargs):
         "capturer_rate": LaunchConfiguration("capturer_rate"),
         "capturer_channels": LaunchConfiguration("capturer_channels"),
         "capturer_device": LaunchConfiguration("capturer_device"),
+        "capturer_device_name": LaunchConfiguration("capturer_device_name"),
     }
 
     audio_inc = IncludeLaunchDescription(
@@ -88,8 +90,29 @@ def _setup(context, *_args, **_kwargs):
         )
     else:
         # GigaAM не потоковый → перед ним VAD-шлюз; опционально RNNoise-шумодав.
+        # Эхо робота гасим AEC (эталон — /audio/played от плеера), чтобы микрофон
+        # оставался живым и человек мог говорить поверх речи (barge-in).
         denoise = context.launch_configurations.get("denoise", "rnnoise").strip().lower()
-        vad_input = LaunchConfiguration("capturer_topic")
+        aec_enabled = (
+            include_audio_io
+            and context.launch_configurations.get("aec_enabled", "true").strip().lower()
+            not in ("0", "false", "no"))
+        vad_mic = LaunchConfiguration("capturer_topic")
+        if aec_enabled:
+            stt_extras.append(Node(
+                package="audio_aec",
+                executable="aec_node",
+                name="audio_aec",
+                output="screen",
+                parameters=[{"rate": 16000}],
+                remappings=[
+                    ("audio", LaunchConfiguration("capturer_topic")),
+                    ("audio_reference", "/audio/played"),
+                    ("audio_clean", "/audio/input/aec"),
+                ],
+            ))
+            vad_mic = "/audio/input/aec"
+        vad_input = vad_mic
         if denoise == "rnnoise":
             rnnoise_inc = GroupAction(
                 actions=[
@@ -102,7 +125,7 @@ def _setup(context, *_args, **_kwargs):
                             ]),
                         ]),
                         launch_arguments={
-                            "input_topic": LaunchConfiguration("capturer_topic"),
+                            "input_topic": vad_mic,
                             "output_topic": "/audio/input/clean",
                         }.items(),
                     ),
@@ -242,18 +265,24 @@ def generate_launch_description():
             ),
             DeclareLaunchArgument(
                 "capturer_rate",
-                default_value="44100",
+                default_value=os.environ.get("ROS_AUDIO_CAPTURE_RATE", "44100"),
                 description="Проброс в audio.launch",
             ),
             DeclareLaunchArgument(
                 "capturer_channels",
-                default_value="1",
+                default_value=os.environ.get("ROS_AUDIO_CAPTURE_CHANNELS", "1"),
                 description="Проброс в audio.launch и STT",
             ),
             DeclareLaunchArgument(
                 "capturer_device",
-                default_value="-1",
+                default_value=os.environ.get("ROS_AUDIO_CAPTURE_DEVICE", "-1"),
                 description="Индекс PortAudio микрофона (−1 = default input; список: python3 -m sounddevice)",
+            ),
+            DeclareLaunchArgument(
+                "capturer_device_name",
+                default_value=os.environ.get(
+                    "ROS_AUDIO_CAPTURE_DEVICE_NAME", ""),
+                description="Подстрока имени PortAudio input (es8388) — не зависит от Pulse default",
             ),
             DeclareLaunchArgument(
                 "stt",
@@ -265,6 +294,12 @@ def generate_launch_description():
                 default_value="none",
                 description="Шумодав перед VAD (только gigaam): none / rnnoise. "
                             "rnnoise вырезает тихую речь и снижает дальность — для дальности none",
+            ),
+            DeclareLaunchArgument(
+                "aec_enabled",
+                default_value="true",
+                description="Эхоподавление (audio_aec) для gigaam: микрофон живой, "
+                            "эхо робота вычитается по /audio/played (barge-in работает)",
             ),
             DeclareLaunchArgument(
                 "gigaam_model_path",

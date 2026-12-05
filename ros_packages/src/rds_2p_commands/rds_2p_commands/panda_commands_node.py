@@ -63,7 +63,7 @@ class PandaCommandsNode(Node):
         self.declare_parameter('publish_cmd_vel', True)
         self.declare_parameter('cmd_vel_topic', '/cmd_vel/voice')
         self.declare_parameter('dry_run', False)
-        self.declare_parameter('post_action_cooldown_sec', 1.5)
+        self.declare_parameter('post_action_cooldown_sec', 0.3)
         self.declare_parameter('interrupt_keywords', 'стоп,хватит')
         self.declare_parameter('wake_word_required', True)
         self.declare_parameter('osm_timeout_sec', 15.0)

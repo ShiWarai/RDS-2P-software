@@ -88,8 +88,8 @@ def generate_launch_description():
             'dry_run', default_value='false',
             description='Только классифицировать, не выполнять команды'),
         DeclareLaunchArgument(
-            'post_action_cooldown_sec', default_value='1.5',
-            description='Пауза после сценария, чтобы не слушать своё эхо'),
+            'post_action_cooldown_sec', default_value='0.3',
+            description='Небольшой запас после сценария; самоэхо глушит VAD по /audio/output/speaking'),
         DeclareLaunchArgument(
             'interrupt_keywords', default_value='стоп,хватит',
             description='Фразы прерывания текущего сценария через запятую'),

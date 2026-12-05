@@ -344,9 +344,13 @@ private:
             it->second.max_gap_ms = cur;
           }
         }
-        if (now - it->second.last_active > evict_sec_) {
-          it = sources_.erase(it);
-        } else {
+        // Не выкидывать источник, пока в буфере есть несыгранное аудио:
+          // иначе TTS-хвост обрезается после source_evict_sec (5с).
+          const bool drained = it->second.buf.empty() ||
+              (!it->second.playing && it->second.buf.size() < preroll_samples_);
+          if (now - it->second.last_active > evict_sec_ && drained) {
+            it = sources_.erase(it);
+          } else {
           if (it->second.ever_had_data) {
             const Source &s = it->second;
             const double cov = s.samples_req > 0

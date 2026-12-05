@@ -68,7 +68,7 @@ def generate_launch_description():
                               default_value="/audio/input/transcription"),
         DeclareLaunchArgument("speak_service",
                               default_value="/audio/output/speak"),
-        DeclareLaunchArgument("speak_echo_seconds", default_value="3.0"),
+        DeclareLaunchArgument("speak_echo_seconds", default_value="0.0"),
         DeclareLaunchArgument("tts_volume", default_value="3.0"),
 
         DeclareLaunchArgument(

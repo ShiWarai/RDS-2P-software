@@ -85,6 +85,7 @@ def _opaque_audio_nodes(context, *_args, **_kwargs):
                 "master_gain": ParameterValue(
                     LaunchConfiguration("master_gain"), value_type=float),
             }],
+            remappings=[("played", "/audio/played")],
             emulate_tty=True,
         )
 
@@ -97,6 +98,7 @@ def _opaque_audio_nodes(context, *_args, **_kwargs):
         name="audio_capturer",
         parameters=[{
             "device": int(context.launch_configurations["capturer_device"]),
+            "device_name": context.launch_configurations.get("capturer_device_name", ""),
             "rate": int(context.launch_configurations["capturer_rate"]),
             "channels": int(context.launch_configurations["capturer_channels"]),
             "format": int(context.launch_configurations["capturer_format"]),
@@ -228,6 +230,11 @@ def generate_launch_description():
             "capturer_device",
             default_value="-1",
             description="Индекс PortAudio микрофона (−1 = default input; список: python3 -m sounddevice)",
+        ),
+        DeclareLaunchArgument(
+            "capturer_device_name",
+            default_value="",
+            description="Подстрока имени PortAudio input (es8388) — приоритетнее индекса, не зависит от Pulse default",
         ),
         DeclareLaunchArgument(
             "capturer_rate",
