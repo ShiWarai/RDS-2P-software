@@ -41,6 +41,8 @@
 ### 🗣️ Голос + LLM
 - **`voice_system.launch.py`** - голосовой контур: audio + STT (Vosk/GigaAM) + Paroli + lip_sync.
   Выбор распознавателя: `stt:=vosk` (по умолчанию, CPU) или `stt:=gigaam` (RKNN NPU).
+  Для GigaAM — AEC (`aec_enabled:=true`, эталон `/audio/played`, barge-in) и шумодав
+  `denoise:=rnnoise|none` (по умолчанию `none` — больше дальность).
   LLM (`rkllm_ros`/`system_one`/`mirea_rag`) сюда не входит — только распознавание, синтез и «рот».
   ```bash
   ros2 launch rds_2p voice_system.launch.py                 # Vosk

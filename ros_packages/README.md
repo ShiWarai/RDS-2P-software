@@ -178,7 +178,7 @@ rds_2p/
 
 ```mermaid
 flowchart LR
-    MIC["🎤 Микрофон<br/>audio_capturer"] --> STT["GigaAM NPU<br/>(или Vosk CPU)"]
+    MIC["Микрофон<br/>audio_capturer"] --> STT["GigaAM NPU<br/>(или Vosk CPU)"]
     STT -->|"/audio/input/transcription"| CMD["panda_commands"]
     STT -->|"то же"| RAG["mirea_rag<br/>BM25 + OSM-гейт"]
 
@@ -190,7 +190,7 @@ flowchart LR
 
     CMD -->|"Speak"| PAROLI["Paroli TTS NPU<br/>/audio/output/speak"]
     RAG -->|"Speak"| PAROLI
-    PAROLI --> SPK["🔊 Динамик"] -->|"/audio/played"| AEC
+    PAROLI --> SPK["Динамик"] -->|"/audio/played"| AEC
     PAROLI --> LIP["lip_sync_face"] --> FACE["/face/image"]
 
     CMD -->|"/cmd_vel/voice"| MUX["cmd_vel_mux"] --> INF["inference<br/>ходьба"] --> MOTORS["Моторы<br/>ftservo"]
