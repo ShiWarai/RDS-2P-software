@@ -170,6 +170,57 @@ rds_2p/
 
 Краткий обзор launch-файлов: `src/rds_2p/launch/README.md`.
 
+## Полная цепочка голосовой системы (актуальный граф)
+
+Актуальная конфигурация — запуск `ros2 launch rds_2p virtual_panda_backend.launch.py`
+(«NPU-мозг» OrangePi 5 + тело/аудио при необходимости на десктопе; всё в одном графе
+по Zenoh). Цепочка «голос → решение → ответ/движение»:
+
+```mermaid
+flowchart LR
+    MIC["🎤 Микрофон<br/>audio_capturer"] --> STT["GigaAM NPU<br/>(или Vosk CPU)"]
+    STT -->|"/audio/input/transcription"| CMD["panda_commands"]
+    STT -->|"то же"| RAG["mirea_rag<br/>BM25 + OSM-гейт"]
+
+    MIC --> AEC["AEC"] --> VAD["VAD"] -->|"фрагменты речи"| STT
+
+    CMD -->|"/system_one/ask"| OSM["system_one<br/>Kev-0.8B NPU"]
+    RAG -->|"OSM-гейт"| OSM
+    RAG -->|"/rkllm_ros/complete"| LLM["rkllm NPU"]
+
+    CMD -->|"Speak"| PAROLI["Paroli TTS NPU<br/>/audio/output/speak"]
+    RAG -->|"Speak"| PAROLI
+    PAROLI --> SPK["🔊 Динамик"] -->|"/audio/played"| AEC
+    PAROLI --> LIP["lip_sync_face"] --> FACE["/face/image"]
+
+    CMD -->|"/cmd_vel/voice"| MUX["cmd_vel_mux"] --> INF["inference<br/>ходьба"] --> MOTORS["Моторы<br/>ftservo"]
+    CMD -->|"/robot/panda_command"| MOTORS
+```
+
+### Пошаговый сценарий
+
+1. **Микрофон** (`audio_capturer`, `rds_2p_audio`) публикует `/audio/input`.
+2. Для GigaAM сигнал проходит **AEC** (эталон `/audio/played`, barge-in) и **VAD** (`/audio/vad`);
+   Vosk слушает `/audio/input` напрямую (потоковый).
+3. **STT** (GigaAM на NPU либо Vosk на CPU) публикует текст в
+   `/audio/input/transcription` (`vosk_ros/msg/Transcription`).
+4. Один текст уходит **одновременно** двум потребителям:
+   - **`panda_commands`** — короткие команды: OSM-классификация через `/system_one/ask`
+     (Kev-0.8B на NPU), затем `/cmd_vel/voice` (движение) и/или `Speak` (голосовая реакция);
+   - **`mirea_rag_node`** — диалог/RAG: wake-word, OSM-гейт, поиск по локальному
+     BM25-бандлу, генерация через RKLLM (`/rkllm_ros/complete`, стриминг токенов в feedback)
+     и озвучка всего ответа через `/audio/output/speak`.
+5. **Paroli TTS** (RKNN NPU) синтезит речь в `/audio/output`; её слушают
+   `audio_player` (динамик) и `lip_sync_face` (анимация лица → `/face/image`).
+6. Движение: `/cmd_vel/voice` проходит через **cmd_vel_mux** (приоритет с джойстиком) в
+   **inference** (политика ходьбы) и дальше в моторы (`ftservo_ros`); длительные позы/рутины —
+   через action `/robot/panda_command` (`unified_action_server`).
+7. Эхо-петля: плеер публикует `/audio/played` → AEC вычитает речь робота из микрофона.
+
+Другие входы в тот же граф: **`rds_2p_telegram_bot`** (голосовые/текстовые сообщения → STT →
+`/commands`), геймпад (`rds_2p_joystick` → `/cmd_vel/joy`). RAG можно временно выключить:
+`ros2 service call /mirea_rag/enable std_srvs/srv/SetBool "{data: false}"`.
+
 ## Основные топики
 
 - `/joint_states` — `sensor_msgs/msg/JointState`
