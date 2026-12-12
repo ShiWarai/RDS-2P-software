@@ -1,0 +1,22 @@
+{
+  "mode": "client",
+  "connect": {
+    "endpoints": ["tls/77.232.130.196:7447"]
+  },
+  "timestamping": {
+    "enabled": { "client": false }
+  },
+  "transport": {
+    "auth": {
+      "usrpwd": { "user": "wpcbot", "password": "CHANGE_ME" }
+    },
+    "link": {
+      "tls": {
+        "root_ca_certificate": "/opt/rds2p/tls/ca.crt",
+        "enable_mtls": true,
+        "connect_certificate": "/opt/rds2p/tls/tls.crt",
+        "connect_private_key": "/opt/rds2p/tls/tls.key"
+      }
+    }
+  }
+}

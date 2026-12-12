@@ -1,0 +1,6 @@
+# espeak-ng-data — локально из paroli-tts; голос — из HF ShiWarai/paroli-rknn-ru (см. models/README.md).
+models/**
+!models/README.md
+# Стейдж-артефакты fetch_paroli_runtime.sh (качаются/копируются в prepare, не в git):
+vendor/lib/libonnxruntime.so.1.15.0
+vendor/lib/librknnrt.so

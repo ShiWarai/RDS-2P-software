@@ -8,11 +8,27 @@
 |--------|------------|
 | `rds_2p` | URDF/xacro, RViz, Gazebo, мосты мотор↔суставы, вспомогательные узлы |
 | `ftservo_ros` | Контроллер сервоприводов |
-| `mpu6500_ros`, `mtf02p_ros` | IMU и дальномер |
-| `rds_2p_inference`, `rds_2p_commands`, `rds_2p_dance`, `rds_2p_audio`, `rds_2p_face`, `rds_2p_joystick`, `rds_2p_telegram_bot` | Прикладная логика и интерфейсы |
-| `ros2_perf_test` | Тесты производительности |
+| `mpu6500_ros`, `mtf02p_ros`, `orbbec_camera` (из внешнего `OrbbecSDK_ROS2`) | IMU, дальномер, камера |
+| `rds_2p_inference`, `rds_2p_commands`, `rds_2p_dance`, `rds_2p_audio`, `rds_2p_cmd_vel_mux`, `rds_2p_face`, `rds_2p_joystick`, `rds_2p_telegram_bot`, `rds_2p_vision` | Прикладная логика и интерфейсы |
+| `audio_filters`, `audio_common` (внешний) | Фильтрация аудио (RNNoise, SoXR) |
+| `vosk_ros` (внешний), `gigaam_ros` | STT: Vosk (CPU) / GigaAM (RKNN NPU) |
+| `paroli_ros` | TTS Paroli для RK3588 (ONNX + RKNN) |
+| `rkllm_ros`, `system_one_ros`, `mirea_rag_ros`, `llm_msgs_ros` | LLM/OSM/RAG: RKLLM на NPU, OSM system-one, MIREA RAG |
+| `ros_perf_test` | Тесты производительности |
 
 Подробности по отдельным пакетам — в их `README.md` внутри `src/<пакет>/`.
+
+## Модели
+
+Внешние модели (LLM, OSM/Kev, Vosk, GigaAM, Paroli, VAD, embeddings) не входят в git. Пути задаются в локальном `ros_packages/.env` (шаблон — `ros_packages/.env.example`). Из корня репозитория:
+
+```bash
+cp ros_packages/.env.example ros_packages/.env
+# отредактируйте ROS_MODELS_PATH под платформу
+set -a; source ros_packages/.env; set +a
+```
+
+В Docker `docker/run_robot.sh` монтирует `ros_packages/.env` в контейнер; `rds_2p` устанавливает его как `models.env` в share для автозагрузки из `~/.bashrc`.
 
 ## Предварительные требования
 
@@ -44,6 +60,8 @@ export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 - `ROS_DOMAIN_ID` — изоляция сетевого трафика между группами узлов
 - `RMW_IMPLEMENTATION=rmw_fastrtps_cpp` — типичный выбор для Humble
 
+Для кластера WolfpackCloud шина — **Zenoh**: `RMW_IMPLEMENTATION=rmw_zenoh_cpp`, `ROS_DOMAIN_ID=0`, inline `ZENOH_CONFIG_OVERRIDE` (конфиг клиента к роутеру). Подробности — [docker/README.md](../docker/README.md).
+
 ## Сборка вручную (без скриптов)
 
 Если не используете `build_for_desktop.sh` / `build_for_robot.sh`, из каталога `ros_packages`:
@@ -65,7 +83,7 @@ source install/setup.bash
 В `package.xml` пакет называется **`rds_2p`** (подчёркивание). Команды запуска:
 
 ```bash
-ros2 launch rds_2p display.launch.py
+ros2 launch rds_2p sim/display.launch.py
 ros2 launch rds_2p bridge_motors_to_joints.launch.py
 ```
 
@@ -99,7 +117,7 @@ ros2 launch rds_2p bridge_motors_to_joints.launch.py
 Терминал 3 — визуализация:
 
 ```bash
-ros2 launch rds_2p display.launch.py
+ros2 launch rds_2p sim/display.launch.py
 ```
 
 Дополнительно при необходимости: IMU (`mpu6500_ros`), камера Orbbec и т.д. — см. корневой `README.md` репозитория и README соответствующих пакетов.
@@ -107,10 +125,10 @@ ros2 launch rds_2p display.launch.py
 ## Визуализация и симуляция
 
 ```bash
-ros2 launch rds_2p display.launch.py
-ros2 launch rds_2p fake_imu.launch.py
-ros2 launch rds_2p gazebo_sim.launch.py
-ros2 launch rds_2p gazebo_sim.launch.py use_rviz:=true
+ros2 launch rds_2p sim/display.launch.py
+ros2 launch rds_2p sim/fake_imu.launch.py
+ros2 launch rds_2p sim/gazebo_sim.launch.py
+ros2 launch rds_2p sim/gazebo_sim.launch.py use_rviz:=true
 ```
 
 ## Публикация суставов из командной строки
@@ -137,7 +155,8 @@ ros2 run rds_2p keyframe_console.py
 
 ```
 rds_2p/
-├── launch/           # display, gazebo_sim, bridge_motors_to_joints, bridge_joints_to_motors,
+├── launch/           # panda, virtual_panda_desktop, virtual_panda_backend, display, gazebo_sim,
+│                     # bridge_motors_to_joints, bridge_joints_to_motors, voice_system,
 │                     # fake_imu, controllers, description, battery_monitor, imu_transform, …
 ├── urdf/             # rds-2p.urdf, rds-2p_ros.urdf, *.xacro
 ├── rviz/
@@ -150,6 +169,57 @@ rds_2p/
 ```
 
 Краткий обзор launch-файлов: `src/rds_2p/launch/README.md`.
+
+## Полная цепочка голосовой системы (актуальный граф)
+
+Актуальная конфигурация — запуск `ros2 launch rds_2p virtual_panda_backend.launch.py`
+(«NPU-мозг» OrangePi 5 + тело/аудио при необходимости на десктопе; всё в одном графе
+по Zenoh). Цепочка «голос → решение → ответ/движение»:
+
+```mermaid
+flowchart LR
+    MIC["Микрофон<br/>audio_capturer"] --> STT["GigaAM NPU<br/>(или Vosk CPU)"]
+    STT -->|"/audio/input/transcription"| CMD["panda_commands"]
+    STT -->|"то же"| RAG["mirea_rag<br/>BM25 + OSM-гейт"]
+
+    MIC --> AEC["AEC"] --> VAD["VAD"] -->|"фрагменты речи"| STT
+
+    CMD -->|"/system_one/ask"| OSM["system_one<br/>Kev-0.8B NPU"]
+    RAG -->|"OSM-гейт"| OSM
+    RAG -->|"/rkllm_ros/complete"| LLM["rkllm NPU"]
+
+    CMD -->|"Speak"| PAROLI["Paroli TTS NPU<br/>/audio/output/speak"]
+    RAG -->|"Speak"| PAROLI
+    PAROLI --> SPK["Динамик"] -->|"/audio/played"| AEC
+    PAROLI --> LIP["lip_sync_face"] --> FACE["/face/image"]
+
+    CMD -->|"/cmd_vel/voice"| MUX["cmd_vel_mux"] --> INF["inference<br/>ходьба"] --> MOTORS["Моторы<br/>ftservo"]
+    CMD -->|"/robot/panda_command"| MOTORS
+```
+
+### Пошаговый сценарий
+
+1. **Микрофон** (`audio_capturer`, `rds_2p_audio`) публикует `/audio/input`.
+2. Для GigaAM сигнал проходит **AEC** (эталон `/audio/played`, barge-in) и **VAD** (`/audio/vad`);
+   Vosk слушает `/audio/input` напрямую (потоковый).
+3. **STT** (GigaAM на NPU либо Vosk на CPU) публикует текст в
+   `/audio/input/transcription` (`vosk_ros/msg/Transcription`).
+4. Один текст уходит **одновременно** двум потребителям:
+   - **`panda_commands`** — короткие команды: OSM-классификация через `/system_one/ask`
+     (Kev-0.8B на NPU), затем `/cmd_vel/voice` (движение) и/или `Speak` (голосовая реакция);
+   - **`mirea_rag_node`** — диалог/RAG: wake-word, OSM-гейт, поиск по локальному
+     BM25-бандлу, генерация через RKLLM (`/rkllm_ros/complete`, стриминг токенов в feedback)
+     и озвучка всего ответа через `/audio/output/speak`.
+5. **Paroli TTS** (RKNN NPU) синтезит речь в `/audio/output`; её слушают
+   `audio_player` (динамик) и `lip_sync_face` (анимация лица → `/face/image`).
+6. Движение: `/cmd_vel/voice` проходит через **cmd_vel_mux** (приоритет с джойстиком) в
+   **inference** (политика ходьбы) и дальше в моторы (`ftservo_ros`); длительные позы/рутины —
+   через action `/robot/panda_command` (`unified_action_server`).
+7. Эхо-петля: плеер публикует `/audio/played` → AEC вычитает речь робота из микрофона.
+
+Другие входы в тот же граф: **`rds_2p_telegram_bot`** (голосовые/текстовые сообщения → STT →
+`/commands`), геймпад (`rds_2p_joystick` → `/cmd_vel/joy`). RAG можно временно выключить:
+`ros2 service call /mirea_rag/enable std_srvs/srv/SetBool "{data: false}"`.
 
 ## Основные топики
 
