@@ -48,6 +48,7 @@ jobs:
           sparse-checkout: |
             ros_packages/
             docker/
+            urdf_src/
           sparse-checkout-cone-mode: false
 
       - uses: docker/setup-buildx-action@v3
@@ -92,6 +93,7 @@ jobs:
           sparse-checkout: |
             ros_packages/
             docker/
+            urdf_src/
           sparse-checkout-cone-mode: false
 
       - uses: docker/setup-buildx-action@v3
@@ -141,6 +143,7 @@ jobs:
           sparse-checkout: |
             ros_packages/
             docker/
+            urdf_src/
           sparse-checkout-cone-mode: false
 
       - uses: docker/setup-buildx-action@v3
@@ -285,6 +288,7 @@ jobs:
           sparse-checkout: |
             ros_packages/
             docker/
+            urdf_src/
           sparse-checkout-cone-mode: false
 
       - uses: docker/setup-buildx-action@v3
@@ -349,6 +353,7 @@ jobs:
           sparse-checkout: |
             ros_packages/
             docker/
+            urdf_src/
           sparse-checkout-cone-mode: false
 
       - uses: docker/setup-buildx-action@v3
@@ -416,6 +421,7 @@ jobs:
           sparse-checkout: |
             ros_packages/
             docker/
+            urdf_src/
           sparse-checkout-cone-mode: false
 
       - uses: docker/setup-buildx-action@v3
