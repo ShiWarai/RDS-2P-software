@@ -2,8 +2,7 @@ ARG ROS_BASE=ros:humble-ros-base
 
 FROM ${ROS_BASE} AS builder
 ARG DEBIAN_FRONTEND=noninteractive
-RUN --mount=type=cache,target=/var/cache/apt \
-    apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl wget unzip git \
       cmake build-essential pkg-config autoconf automake libtool \
       python3-pip python3-opencv python3-numpy \
@@ -57,7 +56,7 @@ RUN set -eux; \
       else echo "ERROR: $ORT нет в контексте — собирай через docker/build_desktop.sh (он вызывает ros_packages/scripts/fetch_onnxruntime.sh)"; exit 1; fi; \
     fi
 
-RUN --mount=type=cache,target=/var/cache/apt \
+RUN rm -f /var/lib/apt/lists/lock /var/lib/dpkg/lock /var/lib/dpkg/lock-frontend; \
     rosdep init || true \
     && rosdep update --rosdistro=humble \
     && apt-get update \
@@ -96,7 +95,7 @@ RUN for d in /opt/rds2p/install/*/lib; do \
 
 FROM ${ROS_BASE} AS runtime
 ARG DEBIAN_FRONTEND=noninteractive
-RUN --mount=type=cache,target=/var/cache/apt \
+RUN rm -f /var/lib/apt/lists/lock /var/lib/dpkg/lock /var/lib/dpkg/lock-frontend; \
     apt-get update && apt-get install -y --no-install-recommends \
       libasound2 libasound2-plugins libpulse0 libsoxr0 libportaudio2 libwebrtc-audio-processing1 libglfw3 \
       pulseaudio-utils \
