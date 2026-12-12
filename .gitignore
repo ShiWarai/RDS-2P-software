@@ -43,8 +43,7 @@ ros_packages/deps/mujoco_playground/_src/locomotion/rds2p/xmls/meshes/
 # предзагруженная rnnoise-модель (22MB бинарь; build_robot.sh качает с NetBSD CDN,
 # Dockerfile подхватывает из контекста). Артефакт сборки — в git не идёт.
 ros_packages/deps/rnnoise_data-*.tar.gz
-# временный корневой .dockerignore (копия docker/.dockerignore на время build_robot/build_desktop)
-/.dockerignore
+# .dockerignore в корне — для Docker-сборок (context = корень репозитория)
 # pip-зависимости, стейдятся в корень prepare (build_for_robot.sh / build_for_desktop.sh)
 pip-deps/
 # gitignored клон-зависимости, подтягиваются билд-скриптами

@@ -2,7 +2,9 @@ ARG ROS_BASE=ros:humble-ros-base
 
 FROM ${ROS_BASE} AS builder
 ARG DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN --mount=type=cache,target=/var/lib/apt/lists \
+    --mount=type=cache,target=/var/cache/apt \
+    apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl wget unzip git \
       cmake build-essential pkg-config autoconf automake libtool \
       python3-pip python3-opencv python3-numpy \
@@ -23,7 +25,8 @@ COPY pip-deps /opt/rds2p/pip-deps
 # vosk_ros/paroli_ros не собираем: интерфейсы (Transcription/STT/Speak) уже в
 # rds_2p_audio, а сами движки работают на роботе (Vosk STT, Paroli TTS на NPU).
 # numpy<=1.26.4 задаётся общим constraints.txt.
-RUN python3 -m pip install --no-cache-dir \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install \
       -c /opt/rds2p/pip-deps/constraints.txt \
       -r /opt/rds2p/pip-deps/requirements-rds_2p_telegram_bot.txt \
       -r /opt/rds2p/pip-deps/requirements-rds_2p_inference.txt \
@@ -31,7 +34,8 @@ RUN python3 -m pip install --no-cache-dir \
 
 # mirea_rag_ros — отдельным pip-вызовом: его requirements подключают
 # CPU-индекс PyTorch (sentence-transformers/эмбеддинги локального RAG).
-RUN python3 -m pip install --no-cache-dir \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install \
       -c /opt/rds2p/pip-deps/constraints.txt \
       -r /opt/rds2p/pip-deps/requirements-mirea_rag_ros.txt
 
@@ -54,7 +58,9 @@ RUN set -eux; \
       else echo "ERROR: $ORT нет в контексте — собирай через docker/build_desktop.sh (он вызывает ros_packages/scripts/fetch_onnxruntime.sh)"; exit 1; fi; \
     fi
 
-RUN rosdep init || true \
+RUN --mount=type=cache,target=/var/lib/apt/lists \
+    --mount=type=cache,target=/var/cache/apt \
+    rosdep init || true \
     && rosdep update --rosdistro=humble \
     && apt-get update \
     && rosdep install --from-paths /opt/rds2p/ros-ws/src --ignore-src -r -y
@@ -92,7 +98,9 @@ RUN for d in /opt/rds2p/install/*/lib; do \
 
 FROM ${ROS_BASE} AS runtime
 ARG DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN --mount=type=cache,target=/var/lib/apt/lists \
+    --mount=type=cache,target=/var/cache/apt \
+    apt-get update && apt-get install -y --no-install-recommends \
       libasound2 libasound2-plugins libpulse0 libsoxr0 libportaudio2 libwebrtc-audio-processing1 libglfw3 \
       pulseaudio-utils \
       libgl1 libglu1-mesa libegl1 libgles2 \

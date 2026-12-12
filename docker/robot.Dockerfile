@@ -3,7 +3,9 @@ ARG ROS_BASE=ros:humble-ros-base
 FROM ${ROS_BASE} AS builder
 ARG DEBIAN_FRONTEND=noninteractive
 ARG NPU=0
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN --mount=type=cache,target=/var/lib/apt/lists \
+    --mount=type=cache,target=/var/cache/apt \
+    apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl wget unzip git \
       cmake build-essential pkg-config autoconf automake libtool \
       python3-pip python3-opencv python3-numpy \
@@ -11,7 +13,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libgpiod-dev libsoxr-dev libasound2-dev libudev-dev libusb-1.0-0-dev \
     && rm -rf /var/lib/apt/lists/*
 
-RUN apt-get update \
+RUN --mount=type=cache,target=/var/lib/apt/lists \
+    --mount=type=cache,target=/var/cache/apt \
+    apt-get update \
     && (apt-get install -y --no-install-recommends ros-humble-orbbec-camera \
         && touch /tmp/orbbec-apt-ok \
         && echo "orbbec_camera взят из apt") \
@@ -27,7 +31,8 @@ COPY pip-deps /opt/rds2p/pip-deps
 # flax/brax/jax вынесен в requirements-train.txt и в образ не идёт).
 # numpy<=1.26.4 (rknn-toolkit2) задаётся общим constraints.txt, в т.ч. для
 # внешнего vosk_ros.
-RUN python3 -m pip install --no-cache-dir \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install \
       -c /opt/rds2p/pip-deps/constraints.txt \
       -r /opt/rds2p/pip-deps/requirements-vosk_ros.txt \
       -r /opt/rds2p/pip-deps/requirements-rds_2p_telegram_bot.txt \
@@ -38,12 +43,14 @@ RUN python3 -m pip install --no-cache-dir \
 
 # gigaam_ros — отдельным pip-вызовом: его requirements подключают CPU-индекс
 # PyTorch, чтобы не тянуть CUDA/nvidia-*; остальные пакеты этот индекс не видят.
-RUN python3 -m pip install --no-cache-dir \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install \
       -c /opt/rds2p/pip-deps/constraints.txt \
       -r /opt/rds2p/pip-deps/requirements-gigaam_ros.txt
 
 # mirea_rag_ros — отдельным pip-вызовом: тот же CPU-индекс PyTorch, что у gigaam.
-RUN python3 -m pip install --no-cache-dir \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install \
       -c /opt/rds2p/pip-deps/constraints.txt \
       -r /opt/rds2p/pip-deps/requirements-mirea_rag_ros.txt
 
@@ -66,7 +73,9 @@ RUN if [ -d /opt/rds2p/ros-ws/src/OrbbecSDK_ROS2/orbbec_camera ]; then \
             /opt/rds2p/ros-ws/src/OrbbecSDK_ROS2/orbbec_camera/launch/astra_mini.launch.py; \
     fi
 
-RUN rosdep init || true \
+RUN --mount=type=cache,target=/var/lib/apt/lists \
+    --mount=type=cache,target=/var/cache/apt \
+    rosdep init || true \
     && rosdep update --rosdistro=humble \
     && apt-get update \
     && rosdep install --from-paths /opt/rds2p/ros-ws/src --ignore-src -r -y
@@ -148,7 +157,9 @@ RUN for d in /opt/rds2p/install/*/lib; do \
 
 FROM ${ROS_BASE} AS runtime
 ARG DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN --mount=type=cache,target=/var/lib/apt/lists \
+    --mount=type=cache,target=/var/cache/apt \
+    apt-get update && apt-get install -y --no-install-recommends \
       libasound2 libgpiod2 libsoxr0 libwebrtc-audio-processing1 libudev1 libusb-1.0-0 libportaudio2 \
       libespeak-ng1 libfmt8 \
       alsa-utils \
@@ -163,7 +174,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-humble-rosbridge-suite \
       ros-humble-rmw-zenoh-cpp ros-humble-rmw-cyclonedds-cpp \
      && rm -rf /var/lib/apt/lists/*
-RUN apt-get update \
+RUN --mount=type=cache,target=/var/lib/apt/lists \
+    --mount=type=cache,target=/var/cache/apt \
+    apt-get update \
     && (apt-get install -y --no-install-recommends ros-humble-orbbec-camera \
         || echo "orbbec из apt недоступен, используем версию из install-дерева") \
     && rm -rf /var/lib/apt/lists/*

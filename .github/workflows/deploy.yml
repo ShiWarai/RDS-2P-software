@@ -24,6 +24,11 @@ concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: true
 
+# Общие паттерны sparse-checkout: только то, что нужно для Docker-сборок.
+# ros_packages/ — colcon workspace + скрипты prepare; docker/ — Dockerfile, entrypoint;
+# experiments/rds-2p_mujoco_wasm/ + urdf_src/ — нужны для web-сборки (build_web.sh).
+# Остальное (mjcf_src, recordings, .git и т.д.) не скачивается.
+
 jobs:
   test-desktop:
     name: desktop tests (${{ matrix.arch }})
@@ -39,8 +44,26 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ros_packages/
+            docker/
+          sparse-checkout-cone-mode: false
 
       - uses: docker/setup-buildx-action@v3
+
+      - name: Cache external deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            ros_packages/src/ftservo_ros/library/FTServoLibrary
+            ros_packages/src/OrbbecSDK_ROS2
+            ros_packages/src/audio_common
+            ros_packages/src/vosk_ros
+            ros_packages/src/rds_2p_inference/external_lib
+          key: extdeps-${{ runner.arch }}-${{ hashFiles('ros_packages/scripts/build_for_desktop.sh', 'ros_packages/scripts/fetch_onnxruntime.sh') }}
+          restore-keys: |
+            extdeps-${{ runner.arch }}-
 
       - name: Prepare build context
         run: |
@@ -65,8 +88,27 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ros_packages/
+            docker/
+          sparse-checkout-cone-mode: false
 
       - uses: docker/setup-buildx-action@v3
+
+      - name: Cache external deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            ros_packages/src/ftservo_ros/library/FTServoLibrary
+            ros_packages/src/OrbbecSDK_ROS2
+            ros_packages/src/audio_common
+            ros_packages/src/vosk_ros
+            ros_packages/src/gigaam_ros
+            ros_packages/src/rds_2p_inference/external_lib
+          key: extdeps-arm64-${{ hashFiles('ros_packages/scripts/build_for_robot.sh', 'ros_packages/scripts/fetch_onnxruntime.sh') }}
+          restore-keys: |
+            extdeps-arm64-
 
       - name: Prepare build context
         run: |
@@ -95,8 +137,28 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ros_packages/
+            docker/
+          sparse-checkout-cone-mode: false
 
       - uses: docker/setup-buildx-action@v3
+
+      - name: Cache external deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            ros_packages/src/ftservo_ros/library/FTServoLibrary
+            ros_packages/src/OrbbecSDK_ROS2
+            ros_packages/src/audio_common
+            ros_packages/src/vosk_ros
+            ros_packages/src/gigaam_ros
+            ros_packages/src/rds_2p_inference/external_lib
+            ros_packages/src/rkllm_ros/vendor
+          key: extdeps-arm64-npu-${{ hashFiles('ros_packages/scripts/build_for_robot.sh', 'ros_packages/scripts/fetch_onnxruntime.sh') }}
+          restore-keys: |
+            extdeps-arm64-
 
       - name: Prepare build context (NPU=1)
         run: |
@@ -134,12 +196,25 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ros_packages/
+            docker/
+            experiments/rds-2p_mujoco_wasm/
+            urdf_src/
+          sparse-checkout-cone-mode: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
 
       - uses: docker/setup-buildx-action@v3
+
+      - name: Cache node_modules
+        uses: actions/cache@v4
+        with:
+          path: experiments/rds-2p_mujoco_wasm/node_modules
+          key: node-modules-${{ runner.arch }}-${{ hashFiles('experiments/rds-2p_mujoco_wasm/package-lock.json') }}
 
       - name: Prepare build context
         run: |
@@ -206,6 +281,11 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ros_packages/
+            docker/
+          sparse-checkout-cone-mode: false
 
       - uses: docker/setup-buildx-action@v3
 
@@ -220,6 +300,19 @@ jobs:
         run: |
           OWNER="${GITHUB_REPOSITORY_OWNER,,}"
           echo "IMG=ghcr.io/${OWNER}/rds-2p-software-desktop" >> $GITHUB_ENV
+
+      - name: Cache external deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            ros_packages/src/ftservo_ros/library/FTServoLibrary
+            ros_packages/src/OrbbecSDK_ROS2
+            ros_packages/src/audio_common
+            ros_packages/src/vosk_ros
+            ros_packages/src/rds_2p_inference/external_lib
+          key: extdeps-${{ runner.arch }}-${{ hashFiles('ros_packages/scripts/build_for_desktop.sh', 'ros_packages/scripts/fetch_onnxruntime.sh') }}
+          restore-keys: |
+            extdeps-${{ runner.arch }}-
 
       - name: Prepare build context
         run: |
@@ -252,6 +345,11 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ros_packages/
+            docker/
+          sparse-checkout-cone-mode: false
 
       - uses: docker/setup-buildx-action@v3
 
@@ -266,6 +364,20 @@ jobs:
         run: |
           OWNER="${GITHUB_REPOSITORY_OWNER,,}"
           echo "IMG=ghcr.io/${OWNER}/rds-2p-software-robot" >> $GITHUB_ENV
+
+      - name: Cache external deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            ros_packages/src/ftservo_ros/library/FTServoLibrary
+            ros_packages/src/OrbbecSDK_ROS2
+            ros_packages/src/audio_common
+            ros_packages/src/vosk_ros
+            ros_packages/src/gigaam_ros
+            ros_packages/src/rds_2p_inference/external_lib
+          key: extdeps-arm64-${{ hashFiles('ros_packages/scripts/build_for_robot.sh', 'ros_packages/scripts/fetch_onnxruntime.sh') }}
+          restore-keys: |
+            extdeps-arm64-
 
       - name: Prepare build context
         run: |
@@ -300,6 +412,11 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ros_packages/
+            docker/
+          sparse-checkout-cone-mode: false
 
       - uses: docker/setup-buildx-action@v3
 
@@ -314,6 +431,21 @@ jobs:
         run: |
           OWNER="${GITHUB_REPOSITORY_OWNER,,}"
           echo "IMG=ghcr.io/${OWNER}/rds-2p-software-robot-rk3588" >> $GITHUB_ENV
+
+      - name: Cache external deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            ros_packages/src/ftservo_ros/library/FTServoLibrary
+            ros_packages/src/OrbbecSDK_ROS2
+            ros_packages/src/audio_common
+            ros_packages/src/vosk_ros
+            ros_packages/src/gigaam_ros
+            ros_packages/src/rds_2p_inference/external_lib
+            ros_packages/src/rkllm_ros/vendor
+          key: extdeps-arm64-npu-${{ hashFiles('ros_packages/scripts/build_for_robot.sh', 'ros_packages/scripts/fetch_onnxruntime.sh') }}
+          restore-keys: |
+            extdeps-arm64-
 
       - name: Prepare build context (NPU=1)
         run: |
@@ -356,6 +488,13 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ros_packages/
+            docker/
+            experiments/rds-2p_mujoco_wasm/
+            urdf_src/
+          sparse-checkout-cone-mode: false
 
       - uses: actions/setup-node@v4
         with:
@@ -374,6 +513,12 @@ jobs:
         run: |
           OWNER="${GITHUB_REPOSITORY_OWNER,,}"
           echo "IMG=ghcr.io/${OWNER}/rds-2p-software-web" >> $GITHUB_ENV
+
+      - name: Cache node_modules
+        uses: actions/cache@v4
+        with:
+          path: experiments/rds-2p_mujoco_wasm/node_modules
+          key: node-modules-${{ runner.arch }}-${{ hashFiles('experiments/rds-2p_mujoco_wasm/package-lock.json') }}
 
       - name: Prepare build context
         run: |
