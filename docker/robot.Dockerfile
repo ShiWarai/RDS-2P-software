@@ -3,8 +3,7 @@ ARG ROS_BASE=ros:humble-ros-base
 FROM ${ROS_BASE} AS builder
 ARG DEBIAN_FRONTEND=noninteractive
 ARG NPU=0
-RUN --mount=type=cache,target=/var/lib/apt/lists \
-    --mount=type=cache,target=/var/cache/apt \
+RUN --mount=type=cache,target=/var/cache/apt \
     apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl wget unzip git \
       cmake build-essential pkg-config autoconf automake libtool \
@@ -13,8 +12,7 @@ RUN --mount=type=cache,target=/var/lib/apt/lists \
       libgpiod-dev libsoxr-dev libasound2-dev libudev-dev libusb-1.0-0-dev \
     && rm -rf /var/lib/apt/lists/*
 
-RUN --mount=type=cache,target=/var/lib/apt/lists \
-    --mount=type=cache,target=/var/cache/apt \
+RUN --mount=type=cache,target=/var/cache/apt \
     apt-get update \
     && (apt-get install -y --no-install-recommends ros-humble-orbbec-camera \
         && touch /tmp/orbbec-apt-ok \
@@ -73,8 +71,7 @@ RUN if [ -d /opt/rds2p/ros-ws/src/OrbbecSDK_ROS2/orbbec_camera ]; then \
             /opt/rds2p/ros-ws/src/OrbbecSDK_ROS2/orbbec_camera/launch/astra_mini.launch.py; \
     fi
 
-RUN --mount=type=cache,target=/var/lib/apt/lists \
-    --mount=type=cache,target=/var/cache/apt \
+RUN --mount=type=cache,target=/var/cache/apt \
     rosdep init || true \
     && rosdep update --rosdistro=humble \
     && apt-get update \
@@ -157,8 +154,7 @@ RUN for d in /opt/rds2p/install/*/lib; do \
 
 FROM ${ROS_BASE} AS runtime
 ARG DEBIAN_FRONTEND=noninteractive
-RUN --mount=type=cache,target=/var/lib/apt/lists \
-    --mount=type=cache,target=/var/cache/apt \
+RUN --mount=type=cache,target=/var/cache/apt \
     apt-get update && apt-get install -y --no-install-recommends \
       libasound2 libgpiod2 libsoxr0 libwebrtc-audio-processing1 libudev1 libusb-1.0-0 libportaudio2 \
       libespeak-ng1 libfmt8 \
@@ -174,8 +170,7 @@ RUN --mount=type=cache,target=/var/lib/apt/lists \
       ros-humble-rosbridge-suite \
       ros-humble-rmw-zenoh-cpp ros-humble-rmw-cyclonedds-cpp \
      && rm -rf /var/lib/apt/lists/*
-RUN --mount=type=cache,target=/var/lib/apt/lists \
-    --mount=type=cache,target=/var/cache/apt \
+RUN --mount=type=cache,target=/var/cache/apt \
     apt-get update \
     && (apt-get install -y --no-install-recommends ros-humble-orbbec-camera \
         || echo "orbbec из apt недоступен, используем версию из install-дерева") \
