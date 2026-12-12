@@ -256,8 +256,6 @@ fi
 
 # ================= docker/prepare: хвост контекста и сборка образа =================
 if [ "$MODE" != native ]; then
-    cp -f "$DOCKER_DIR/.dockerignore" "$ROOT_DIR/.dockerignore"
-
     if [ "$MODE" = prepare ]; then
         echo "✅ Контекст desktop-сборки подготовлен (--prepare-only/PREPARE_ONLY=1) — docker build пропущен"
         show_duration
@@ -272,7 +270,6 @@ if [ "$MODE" != native ]; then
     echo "🐳 docker build -f docker/desktop.Dockerfile -t $IMAGE"
     docker build -f "$DOCKER_DIR/desktop.Dockerfile" -t "$IMAGE" "$ROOT_DIR"
 
-    rm -f "$ROOT_DIR/.dockerignore"
     echo "✅ Образ $IMAGE собран. Запуск: docker/run_desktop.sh"
     show_duration
     exit 0

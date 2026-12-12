@@ -412,8 +412,6 @@ if [ "$MODE" != native ]; then
         rm -rf "$ROSPKG_DIR/src/rds_2p/meshes"
     fi
 
-    cp -f "$DOCKER_DIR/.dockerignore" "$ROOT_DIR/.dockerignore"
-
     if [ "$MODE" = prepare ]; then
         echo "✅ Контекст robot-сборки подготовлен (--prepare-only/PREPARE_ONLY=1) — docker build пропущен"
         show_duration
@@ -434,7 +432,6 @@ if [ "$MODE" != native ]; then
     echo "🐳 docker build --build-arg NPU=$NPU_ENABLED --build-arg BUILD_WORKERS=$WORKERS -f docker/robot.Dockerfile -t $IMAGE (нативная сборка, это займёт время)"
     docker build --build-arg "NPU=$NPU_ENABLED" --build-arg "BUILD_WORKERS=$WORKERS" -f "$DOCKER_DIR/robot.Dockerfile" -t "$IMAGE" "$ROOT_DIR"
 
-    rm -f "$ROOT_DIR/.dockerignore"
     echo "✅ Образ $IMAGE собран. Запуск: docker/run_robot.sh (MODELS_DIR=... RKLLM_MODEL=...)"
     show_duration
     exit 0
