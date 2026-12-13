@@ -71,13 +71,13 @@ jobs:
           chmod +x docker/build_desktop.sh
           PREPARE_ONLY=1 ./docker/build_desktop.sh
 
-      - name: Build (load, no push)
+      - name: Build (без load — образ после сборки не используется)
         uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/desktop.Dockerfile
           platforms: linux/${{ matrix.arch }}
-          load: true
+          load: false
           push: false
           provenance: false
           cache-from: type=gha,scope=desktop-${{ matrix.arch }}
@@ -117,7 +117,7 @@ jobs:
           chmod +x docker/build_robot.sh
           PREPARE_ONLY=1 ./docker/build_robot.sh
 
-      - name: Build (load, no push)
+      - name: Build (без load — образ после сборки не используется)
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -125,7 +125,7 @@ jobs:
           platforms: linux/arm64
           build-args: |
             NPU=0
-          load: true
+          load: false
           push: false
           provenance: false
           cache-from: type=gha,scope=robot-arm64
@@ -168,7 +168,7 @@ jobs:
           chmod +x docker/build_robot.sh
           NPU=1 PREPARE_ONLY=1 ./docker/build_robot.sh
 
-      - name: Build (load, no push)
+      - name: Build (без load — образ после сборки не используется)
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -176,7 +176,7 @@ jobs:
           platforms: linux/arm64
           build-args: |
             NPU=1
-          load: true
+          load: false
           push: false
           provenance: false
           cache-from: type=gha,scope=robot-arm64
@@ -224,7 +224,7 @@ jobs:
           chmod +x docker/build_web.sh
           PREPARE_ONLY=1 ./docker/build_web.sh
 
-      - name: Build (load, no push)
+      - name: Build (без load — образ после сборки не используется)
         uses: docker/build-push-action@v6
         with:
           context: build/web-context
@@ -233,7 +233,7 @@ jobs:
           build-args: |
             WITH_MODELS=0
           tags: rds2p/web:test
-          load: true
+          load: false
           push: false
           provenance: false
           cache-from: type=gha,scope=web-${{ matrix.arch }}
