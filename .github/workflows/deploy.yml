@@ -143,6 +143,22 @@ jobs:
           chmod +x docker/build_robot.sh
           PREPARE_ONLY=1 ./docker/build_robot.sh
 
+      # ДИАГНОСТИКА (врем.>: найти недетерминированные файлы контекста — сравнить артефакты двух аттемпов одного коммита
+      - name: Context digest (diag)
+        run: |
+          find ros_packages -type f ! -path '*/.git/*' ! -path '*/__pycache__/*' ! -name '*.pyc' \
+               ! -path 'ros_packages/build/*' ! -path 'ros_packages/install/*' ! -path 'ros_packages/log/*' \
+               ! -path 'ros_packages/deps/rnnoise_src/*' -printf '%p %s %m\n' | LC_ALL=C sort > /tmp/ctx-modes.txt
+          find ros_packages -type f ! -path '*/.git/*' ! -path '*/__pycache__/*' ! -name '*.pyc' \
+               ! -path 'ros_packages/build/*' ! -path 'ros_packages/install/*' ! -path 'ros_packages/log/*' \
+               ! -path 'ros_packages/deps/rnnoise_src/*' -exec sha256sum {} + | LC_ALL=C sort -k2 > /tmp/ctx-sha.txt
+          zstd -q /tmp/ctx-modes.txt /tmp/ctx-sha.txt 2>/dev/null || gzip /tmp/ctx-modes.txt /tmp/ctx-sha.txt
+          echo "digest: $(sha256sum /tmp/ctx-sha.txt | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ctx-digest-a${{ github.run_attempt }}
+          path: /tmp/ctx-*.zst*
+
       - name: Build (без load — образ после сборки не используется)
         uses: docker/build-push-action@v6
         with:
