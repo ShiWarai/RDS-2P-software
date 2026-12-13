@@ -105,21 +105,6 @@ for pkg in rds_2p_telegram_bot rds_2p_inference rds_2p_vision mirea_rag_ros; do
 done
 echo "📦 pip-deps: $PIPDEPS_DIR"
 
-# rosdep-manifest: только package.xml каждого пакета (colcon-разметка, включая
-# ВЛОЖЕННЫЕ пакеты — src/audio_common/*, src/OrbbecSDK_ROS2/*) стейдится в корень
-# контекста — apt/rosdep-слой Dockerfile зависит только от него, а не от кода:
-# коммит кода не инвалидирует тяжёлый apt-слой. Вложенные обязательны: rosdep с
-# --ignore-src обязан видеть их (иначе их ключи уйдут в apt или упадут ошибкой).
-# Сюда попадают ВСЕ пакеты src (включая vosk_ros/paroli_ros, которые desktop не
-# собирает): rosdep должен видеть их, как видит их полный COPY.
-MANIFEST_DIR="$ROOT_DIR/rosdep-manifest"
-rm -rf "$MANIFEST_DIR"
-while IFS= read -r px; do
-    mkdir -p "$MANIFEST_DIR/$(dirname "$px")"
-    cp -f "$px" "$MANIFEST_DIR/$px"
-done < <(find src -name package.xml | sort)
-echo "📦 rosdep-manifest: $MANIFEST_DIR ($(find "$MANIFEST_DIR" -name package.xml | wc -l) пакетов)"
-
 # Скачиваем FTServoLibrary если его нет или папка пустая
 FTSERVO_LIB_PATH="src/ftservo_ros/library/FTServoLibrary"
 if [ ! -d "$FTSERVO_LIB_PATH" ] || [ -z "$(ls -A "$FTSERVO_LIB_PATH" 2>/dev/null)" ]; then
@@ -268,6 +253,25 @@ elif [ "$MODE" = native ] || [ "$MODELS" = true ]; then
 else
     echo "ℹ️ Модель RNNoise не качаем (docker/prepare): попробует Dockerfile или --models"
 fi
+
+# rosdep-manifest: только package.xml каждого пакета (colcon-разметка, включая
+# ВЛОЖЕННЫЕ пакеты — src/audio_common/*, src/OrbbecSDK_ROS2/*) стейдится в корень
+# контекста — apt/rosdep-слой Dockerfile зависит только от него, а не от кода:
+# коммит кода не инвалидирует тяжёлый apt-слой. Вложенные обязательны: rosdep с
+# --ignore-src обязан видеть их (иначе их ключи уйдут в apt или упадут ошибкой —
+# например, ament-clang-format у audio_common ушёл в apt-план, а пакет не собрался).
+# Сюда попадают ВСЕ пакеты src (включая vosk_ros/paroli_ros, которые desktop не
+# собирает): rosdep должен видеть их, как видит их полный COPY.
+# ОБЯЗАТЕЛЬНО в самом хвосте prepare: после ВСЕХ клонов внешних пакетов
+# (FTServoLibrary, OrbbecSDK_ROS2, audio_common, vosk_ros) — иначе их package.xml
+# не попадут в манифест и apt-план потеряет их rosdep-ключи.
+MANIFEST_DIR="$ROOT_DIR/rosdep-manifest"
+rm -rf "$MANIFEST_DIR"
+while IFS= read -r px; do
+    mkdir -p "$MANIFEST_DIR/$(dirname "$px")"
+    cp -f "$px" "$MANIFEST_DIR/$px"
+done < <(find src -name package.xml | sort)
+echo "📦 rosdep-manifest: $MANIFEST_DIR ($(find "$MANIFEST_DIR" -name package.xml | wc -l) пакетов)"
 
 # ================= docker/prepare: хвост контекста и сборка образа =================
 if [ "$MODE" != native ]; then

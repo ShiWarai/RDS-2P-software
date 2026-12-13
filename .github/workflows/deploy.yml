@@ -224,7 +224,7 @@ jobs:
           chmod +x docker/build_web.sh
           PREPARE_ONLY=1 ./docker/build_web.sh
 
-      - name: Build (без load — образ после сборки не используется)
+      - name: Build (load, no push)
         uses: docker/build-push-action@v6
         with:
           context: build/web-context
@@ -233,7 +233,8 @@ jobs:
           build-args: |
             WITH_MODELS=0
           tags: rds2p/web:test
-          load: false
+          # load обязателен: Smoke run (serve + routes) гоняет собранный образ.
+          load: true
           push: false
           provenance: false
           cache-from: type=gha,scope=web-${{ matrix.arch }}
