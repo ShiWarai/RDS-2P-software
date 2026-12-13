@@ -53,6 +53,18 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set image name
+        run: |
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "IMG=ghcr.io/${OWNER}/rds-2p-software-desktop" >> $GITHUB_ENV
+
       - name: Cache external deps
         uses: actions/cache@v4
         with:
@@ -80,8 +92,10 @@ jobs:
           load: false
           push: false
           provenance: false
-          cache-from: type=gha,scope=desktop-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=desktop-${{ matrix.arch }}
+          # registry-кэш (GHCR) вместо experimental GHA-кэша: тот гниёт (blob not found)
+          # даже без гонки scope. Тег :cache-<arch> на том же образе — слои деdupлицируются.
+          cache-from: type=registry,ref=${{ env.IMG }}:cache-${{ matrix.arch }}
+          cache-to: type=registry,ref=${{ env.IMG }}:cache-${{ matrix.arch }},mode=max
 
   test-robot:
     name: robot tests (arm64)
@@ -97,6 +111,18 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set image name
+        run: |
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "IMG=ghcr.io/${OWNER}/rds-2p-software-robot" >> $GITHUB_ENV
 
       - name: Cache external deps
         uses: actions/cache@v4
@@ -128,8 +154,8 @@ jobs:
           load: false
           push: false
           provenance: false
-          cache-from: type=gha,scope=robot-arm64
-          cache-to: type=gha,mode=max,scope=robot-arm64
+          cache-from: type=registry,ref=${{ env.IMG }}:cache-arm64
+          cache-to: type=registry,ref=${{ env.IMG }}:cache-arm64,mode=max
 
   # robot-rk3588 = тот же Dockerfile с NPU=1 (+rkllm_ros, vendor из airockchip/rknn-llm).
   # GHA-кейш общий с test-robot: он контентно-адресный, NPU меняет только слой colcon.
@@ -147,6 +173,18 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set image name
+        run: |
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "IMG=ghcr.io/${OWNER}/rds-2p-software-robot-rk3588" >> $GITHUB_ENV
 
       - name: Cache external deps
         uses: actions/cache@v4
@@ -179,10 +217,10 @@ jobs:
           load: false
           push: false
           provenance: false
-          # отдельный scope: rk3588 строится параллельно с test-robot (scope=robot-arm64);
-          # общий scope = гонка на GHA-кэш (blob not found).
-          cache-from: type=gha,scope=robot-rk3588
-          cache-to: type=gha,mode=max,scope=robot-rk3588
+          # registry-кэш; отдельный тег образа (robot-rk3588) — NPU=1 меняет слой colcon,
+          # кэш не смешиваем с robot (NPU=0).
+          cache-from: type=registry,ref=${{ env.IMG }}:cache-arm64
+          cache-to: type=registry,ref=${{ env.IMG }}:cache-arm64,mode=max
 
   test-web:
     name: web tests (${{ matrix.arch }})
@@ -215,6 +253,18 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set image name
+        run: |
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "IMG=ghcr.io/${OWNER}/rds-2p-software-web" >> $GITHUB_ENV
+
       - name: Cache node_modules
         uses: actions/cache@v4
         with:
@@ -239,8 +289,8 @@ jobs:
           load: true
           push: false
           provenance: false
-          cache-from: type=gha,scope=web-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=web-${{ matrix.arch }}
+          cache-from: type=registry,ref=${{ env.IMG }}:cache-${{ matrix.arch }}
+          cache-to: type=registry,ref=${{ env.IMG }}:cache-${{ matrix.arch }},mode=max
 
       - name: Smoke run (serve + routes)
         run: |
@@ -337,8 +387,8 @@ jobs:
           tags: |
             ${{ env.IMG }}:${{ matrix.arch }}-prerelease
             ${{ env.IMG }}:${{ matrix.arch }}-${{ github.sha }}
-          cache-from: type=gha,scope=desktop-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=desktop-${{ matrix.arch }}
+          cache-from: type=registry,ref=${{ env.IMG }}:cache-${{ matrix.arch }}
+          cache-to: type=registry,ref=${{ env.IMG }}:cache-${{ matrix.arch }},mode=max
 
   prerelease-robot:
     name: prerelease robot (arm64)
@@ -405,8 +455,8 @@ jobs:
           tags: |
             ${{ env.IMG }}:prerelease
             ${{ env.IMG }}:${{ github.sha }}
-          cache-from: type=gha,scope=robot-arm64
-          cache-to: type=gha,mode=max,scope=robot-arm64
+          cache-from: type=registry,ref=${{ env.IMG }}:cache-arm64
+          cache-to: type=registry,ref=${{ env.IMG }}:cache-arm64,mode=max
 
   prerelease-robot-rk3588:
     name: prerelease robot-rk3588 (arm64, NPU=1)
@@ -474,9 +524,8 @@ jobs:
           tags: |
             ${{ env.IMG }}:prerelease
             ${{ env.IMG }}:${{ github.sha }}
-          # отдельный scope (см. test-robot-rk3588): не конкурировать с robot-arm64
-          cache-from: type=gha,scope=robot-rk3588
-          cache-to: type=gha,mode=max,scope=robot-rk3588
+          cache-from: type=registry,ref=${{ env.IMG }}:cache-arm64
+          cache-to: type=registry,ref=${{ env.IMG }}:cache-arm64,mode=max
 
   prerelease-web:
     name: prerelease web (${{ matrix.arch }})
@@ -548,8 +597,8 @@ jobs:
           tags: |
             ${{ env.IMG }}:${{ matrix.arch }}-prerelease
             ${{ env.IMG }}:${{ matrix.arch }}-${{ github.sha }}
-          cache-from: type=gha,scope=web-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=web-${{ matrix.arch }}
+          cache-from: type=registry,ref=${{ env.IMG }}:cache-${{ matrix.arch }}
+          cache-to: type=registry,ref=${{ env.IMG }}:cache-${{ matrix.arch }},mode=max
 
   prerelease-web-manifest:
     name: web prerelease manifest
