@@ -27,7 +27,9 @@ concurrency:
 # Общие паттерны sparse-checkout: только то, что нужно для Docker-сборок.
 # ros_packages/ — colcon workspace + скрипты prepare; docker/ — Dockerfile, entrypoint;
 # experiments/rds-2p_mujoco_wasm/ + urdf_src/ — нужны для web-сборки (build_web.sh).
-# Остальное (mjcf_src, recordings, .git и т.д.) не скачивается.
+# .dockerignore — ОБЯЗАТЕЛЕН: без него buildx строит контекст без исключений
+# (+880MB чужих .git, слой COPY выходит >1GB и не экспортируется в кэш).
+# Остальное (mjcf_src, recordings и т.д.) не скачивается.
 
 jobs:
   test-desktop:
@@ -46,6 +48,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
+            .dockerignore
             ros_packages/
             docker/
             urdf_src/
@@ -105,6 +108,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
+            .dockerignore
             ros_packages/
             docker/
             urdf_src/
@@ -167,6 +171,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
+            .dockerignore
             ros_packages/
             docker/
             urdf_src/
@@ -241,6 +246,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
+            .dockerignore
             ros_packages/
             docker/
             experiments/rds-2p_mujoco_wasm/
@@ -339,6 +345,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
+            .dockerignore
             ros_packages/
             docker/
             urdf_src/
@@ -404,6 +411,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
+            .dockerignore
             ros_packages/
             docker/
             urdf_src/
@@ -472,6 +480,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
+            .dockerignore
             ros_packages/
             docker/
             urdf_src/
@@ -549,6 +558,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
+            .dockerignore
             ros_packages/
             docker/
             experiments/rds-2p_mujoco_wasm/
