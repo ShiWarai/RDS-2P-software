@@ -50,6 +50,17 @@ RUN --mount=type=cache,target=/root/.cache/pip \
       -c /opt/rds2p/pip-deps/constraints.txt \
       -r /opt/rds2p/pip-deps/requirements-mirea_rag_ros.txt
 
+# rosdep-manifest: только package.xml каждого пакета (стейдится prepare —
+# build_for_robot.sh). apt/rosdep-слой ниже зависит только от манифеста, а не от
+# кода: коммит кода не инвалидирует тяжёлый apt-слой.
+COPY rosdep-manifest/ /opt/rds2p/ros-ws/
+
+RUN rm -f /var/lib/apt/lists/lock /var/lib/dpkg/lock /var/lib/dpkg/lock-frontend; \
+    rosdep init || true \
+    && rosdep update --rosdistro=humble \
+    && apt-get update \
+    && rosdep install --from-paths /opt/rds2p/ros-ws/src --ignore-src -r -y
+
 COPY ros_packages /opt/rds2p/ros-ws
 
 # onnxruntime SDK кладёт в контекст prepare (docker/build_robot.sh ->
@@ -68,12 +79,6 @@ RUN if [ -d /opt/rds2p/ros-ws/src/OrbbecSDK_ROS2/orbbec_camera ]; then \
       cp -f /opt/rds2p/ros-ws/scripts/orbbec_camera_patches/astra_mini.launch.py \
             /opt/rds2p/ros-ws/src/OrbbecSDK_ROS2/orbbec_camera/launch/astra_mini.launch.py; \
     fi
-
-RUN rm -f /var/lib/apt/lists/lock /var/lib/dpkg/lock /var/lib/dpkg/lock-frontend; \
-    rosdep init || true \
-    && rosdep update --rosdistro=humble \
-    && apt-get update \
-    && rosdep install --from-paths /opt/rds2p/ros-ws/src --ignore-src -r -y
 
 RUN set -eux; \
     cd /opt/rds2p/ros-ws; \

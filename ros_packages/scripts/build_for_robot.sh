@@ -316,6 +316,20 @@ for pkg in vosk_ros rds_2p_telegram_bot rds_2p_inference rds_2p_joystick rds_2p_
 done
 echo "📦 pip-deps: $PIPDEPS_DIR"
 
+# rosdep-manifest: только package.xml каждого пакета (colcon-разметка, включая
+# ВЛОЖЕННЫЕ пакеты — src/audio_common/*, src/OrbbecSDK_ROS2/*) стейдится в корень
+# контекста — apt/rosdep-слой Dockerfile зависит только от него, а не от кода:
+# коммит кода не инвалидирует тяжёлый apt-слой. Вложенные обязательны: rosdep с
+# --ignore-src обязан видеть их (иначе их ключи уйдут в apt или упадут ошибкой).
+# Как и pip-deps — ОБЯЗАТЕЛЬНО после клонов vosk_ros/OrbbecSDK_ROS2.
+MANIFEST_DIR="$ROOT_DIR/rosdep-manifest"
+rm -rf "$MANIFEST_DIR"
+while IFS= read -r px; do
+    mkdir -p "$MANIFEST_DIR/$(dirname "$px")"
+    cp -f "$px" "$MANIFEST_DIR/$px"
+done < <(find src -name package.xml | sort)
+echo "📦 rosdep-manifest: $MANIFEST_DIR ($(find "$MANIFEST_DIR" -name package.xml | wc -l) пакетов)"
+
 # Модели — runtime-актив в ROS_MODELS_PATH (см. .env); в пакет не качаем.
 # Пустой models/ нужен upstream CMake vosk_ros (install(DIRECTORY models)).
 mkdir -p src/vosk_ros/models

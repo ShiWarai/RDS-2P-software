@@ -37,6 +37,17 @@ RUN --mount=type=cache,target=/root/.cache/pip \
       -c /opt/rds2p/pip-deps/constraints.txt \
       -r /opt/rds2p/pip-deps/requirements-mirea_rag_ros.txt
 
+# rosdep-manifest: только package.xml каждого пакета (стейдится prepare —
+# build_for_desktop.sh). apt/rosdep-слой ниже зависит только от манифеста, а не от
+# кода: коммит кода не инвалидирует тяжёлый apt-слой.
+COPY rosdep-manifest/ /opt/rds2p/ros-ws/
+
+RUN rm -f /var/lib/apt/lists/lock /var/lib/dpkg/lock /var/lib/dpkg/lock-frontend; \
+    rosdep init || true \
+    && rosdep update --rosdistro=humble \
+    && apt-get update \
+    && rosdep install --from-paths /opt/rds2p/ros-ws/src --ignore-src -r -y
+
 COPY ros_packages /opt/rds2p/ros-ws
 
 # onnxruntime SDK кладёт в контекст prepare (docker/build_desktop.sh ->
@@ -55,12 +66,6 @@ RUN set -eux; \
       if [ -f "$ORT.tgz" ]; then tar -xf "$ORT.tgz"; rm -f "$ORT.tgz"; \
       else echo "ERROR: $ORT нет в контексте — собирай через docker/build_desktop.sh (он вызывает ros_packages/scripts/fetch_onnxruntime.sh)"; exit 1; fi; \
     fi
-
-RUN rm -f /var/lib/apt/lists/lock /var/lib/dpkg/lock /var/lib/dpkg/lock-frontend; \
-    rosdep init || true \
-    && rosdep update --rosdistro=humble \
-    && apt-get update \
-    && rosdep install --from-paths /opt/rds2p/ros-ws/src --ignore-src -r -y
 
 RUN set -eux; \
     cd /opt/rds2p/ros-ws; \

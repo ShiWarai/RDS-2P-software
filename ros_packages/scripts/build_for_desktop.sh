@@ -105,6 +105,21 @@ for pkg in rds_2p_telegram_bot rds_2p_inference rds_2p_vision mirea_rag_ros; do
 done
 echo "📦 pip-deps: $PIPDEPS_DIR"
 
+# rosdep-manifest: только package.xml каждого пакета (colcon-разметка, включая
+# ВЛОЖЕННЫЕ пакеты — src/audio_common/*, src/OrbbecSDK_ROS2/*) стейдится в корень
+# контекста — apt/rosdep-слой Dockerfile зависит только от него, а не от кода:
+# коммит кода не инвалидирует тяжёлый apt-слой. Вложенные обязательны: rosdep с
+# --ignore-src обязан видеть их (иначе их ключи уйдут в apt или упадут ошибкой).
+# Сюда попадают ВСЕ пакеты src (включая vosk_ros/paroli_ros, которые desktop не
+# собирает): rosdep должен видеть их, как видит их полный COPY.
+MANIFEST_DIR="$ROOT_DIR/rosdep-manifest"
+rm -rf "$MANIFEST_DIR"
+while IFS= read -r px; do
+    mkdir -p "$MANIFEST_DIR/$(dirname "$px")"
+    cp -f "$px" "$MANIFEST_DIR/$px"
+done < <(find src -name package.xml | sort)
+echo "📦 rosdep-manifest: $MANIFEST_DIR ($(find "$MANIFEST_DIR" -name package.xml | wc -l) пакетов)"
+
 # Скачиваем FTServoLibrary если его нет или папка пустая
 FTSERVO_LIB_PATH="src/ftservo_ros/library/FTServoLibrary"
 if [ ! -d "$FTSERVO_LIB_PATH" ] || [ -z "$(ls -A "$FTSERVO_LIB_PATH" 2>/dev/null)" ]; then
