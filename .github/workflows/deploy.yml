@@ -179,8 +179,10 @@ jobs:
           load: false
           push: false
           provenance: false
-          cache-from: type=gha,scope=robot-arm64
-          cache-to: type=gha,mode=max,scope=robot-arm64
+          # отдельный scope: rk3588 строится параллельно с test-robot (scope=robot-arm64);
+          # общий scope = гонка на GHA-кэш (blob not found).
+          cache-from: type=gha,scope=robot-rk3588
+          cache-to: type=gha,mode=max,scope=robot-rk3588
 
   test-web:
     name: web tests (${{ matrix.arch }})
@@ -472,8 +474,9 @@ jobs:
           tags: |
             ${{ env.IMG }}:prerelease
             ${{ env.IMG }}:${{ github.sha }}
-          cache-from: type=gha,scope=robot-arm64
-          cache-to: type=gha,mode=max,scope=robot-arm64
+          # отдельный scope (см. test-robot-rk3588): не конкурировать с robot-arm64
+          cache-from: type=gha,scope=robot-rk3588
+          cache-to: type=gha,mode=max,scope=robot-rk3588
 
   prerelease-web:
     name: prerelease web (${{ matrix.arch }})
