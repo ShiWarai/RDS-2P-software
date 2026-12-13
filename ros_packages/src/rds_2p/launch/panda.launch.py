@@ -38,6 +38,9 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description():
     share_rag = Path(get_package_share_directory("mirea_rag_ros"))
+    share_commands = Path(get_package_share_directory("rds_2p_commands"))
+    ready_sound_default = str(
+        share_commands / "data" / "sounds" / "bleat2.wav")
     ftservo_config = PathJoinSubstitution([
         FindPackageShare("ftservo_ros"), "config", "config_example.yaml"])
     offsets_config = PathJoinSubstitution([
@@ -160,6 +163,18 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "rag_config", default_value="commands.yaml",
             description="commands.yaml для фильтра команд в RAG"),
+        DeclareLaunchArgument(
+            "announce_ready", default_value="true",
+            description="Панда говорит/играет «готовность» после прогрева RAG"),
+        DeclareLaunchArgument(
+            "ready_sound", default_value=ready_sound_default,
+            description="Звук готовности (music_player); файл нет — ready_phrase"),
+        DeclareLaunchArgument(
+            "ready_sound_gain", default_value="0.8",
+            description="Громкость звука готовности"),
+        DeclareLaunchArgument(
+            "ready_phrase", default_value="Я готов.",
+            description="Фраза готовности (TTS), если ready_sound не найден"),
 
         # --- база: моторы + MuJoCo (/imu, /joint_states) + face/joystick ----
         IncludeLaunchDescription(
@@ -302,6 +317,10 @@ def generate_launch_description():
                     "local_search_backend"),
                 "local_bundle_dir": bundle,
                 "local_llm_clear_kv_before_query": "false",
+                "announce_ready": LaunchConfiguration("announce_ready"),
+                "ready_sound": LaunchConfiguration("ready_sound"),
+                "ready_sound_gain": LaunchConfiguration("ready_sound_gain"),
+                "ready_phrase": LaunchConfiguration("ready_phrase"),
                 "osm_gate_enabled": "true",
                 "command_filter_enabled": "true",
                 "command_filter_config": PathJoinSubstitution([

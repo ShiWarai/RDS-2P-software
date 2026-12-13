@@ -691,12 +691,22 @@ class MireaRagNode(Node):
             self.get_logger().error(f"ошибка обработки «{text}»: {e}")
 
     def _announce_ready_now(self) -> None:
-        """Запустить «готов» в фоне, не задерживая готовность пайплайна."""
+        """Запустить «готов» в фоне, не задерживая готовность пайплайна.
+
+        Звук (music_player) — если файл на месте и доступен ffmpeg; иначе
+        фраза через TTS (Paroli). В docker-образах ffmpeg нет, поэтому на
+        роботе/десктопе по умолчанию срабатывает фраза «Я готов.».
+        """
         path = self._ready_sound
-        if path and os.path.isfile(path) and shutil.which("ros2"):
+        have_sound = bool(
+            path and os.path.isfile(path)
+            and shutil.which("ffmpeg") is not None
+            and shutil.which("ros2") is not None)
+        if have_sound:
             self._warmup_info(f"готовность: звук {path}")
 
             def _play_ready() -> None:
+                ok = False
                 try:
                     proc = subprocess.Popen(
                         ["ros2", "run", "rds_2p_audio", "music_player.py", path,
@@ -704,18 +714,23 @@ class MireaRagNode(Node):
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                         env=os.environ.copy())
                     code = proc.wait(timeout=15.0)
-                    if code != 0:
+                    ok = (code == 0)
+                    if not ok:
                         self.get_logger().warn(
-                            f"готовность: music_player вернул {code}")
+                            f"готовность: music_player вернул {code}; "
+                            f"говорю фразу вместо")
                 except Exception as e:  # noqa: BLE001
                     self.get_logger().warn(
                         f"готовность: звук не проигран: {e}")
+                if not ok and self._ready_phrase:
+                    self._speak_chunk(self._ready_phrase)
 
             threading.Thread(
                 target=_play_ready, daemon=True,
                 name="mirea_rag_ready_sound").start()
             return
         if self._ready_phrase:
+            self._warmup_info(f"готовность: фраза «{self._ready_phrase}»")
             threading.Thread(
                 target=self._speak_chunk, args=(self._ready_phrase,),
                 daemon=True, name="mirea_rag_ready_phrase").start()

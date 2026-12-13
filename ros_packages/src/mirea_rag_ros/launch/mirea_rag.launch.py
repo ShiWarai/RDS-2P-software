@@ -23,6 +23,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 def generate_launch_description():
     share = Path(get_package_share_directory("mirea_rag_ros"))
+    commands_share = Path(get_package_share_directory("rds_2p_commands"))
     env_file = os.environ.get(
         "MIREA_RAG_ENV",
         str(Path.home() / ".config" / "mirea_rag" / "mirea_rag.env"),
@@ -62,6 +63,10 @@ def generate_launch_description():
     command_filter_config = LaunchConfiguration("command_filter_config")
     stream_tts = LaunchConfiguration("stream_tts")
     tts_min_chunk_chars = LaunchConfiguration("tts_min_chunk_chars")
+    announce_ready = LaunchConfiguration("announce_ready")
+    ready_sound = LaunchConfiguration("ready_sound")
+    ready_sound_gain = LaunchConfiguration("ready_sound_gain")
+    ready_phrase = LaunchConfiguration("ready_phrase")
 
     return LaunchDescription([
         DeclareLaunchArgument("transcription_topic",
@@ -134,6 +139,20 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "tts_min_chunk_chars", default_value="20",
             description="Минимум символов на Speak-кусок в потоковом режиме (только при stream_tts:=true)"),
+        DeclareLaunchArgument(
+            "announce_ready", default_value="true",
+            description="Объявлять готовность после прогрева моделей (звук/фраза)"),
+        DeclareLaunchArgument(
+            "ready_sound",
+            default_value=str(
+                commands_share / "data" / "sounds" / "bleat2.wav"),
+            description="WAV/MP3 «готовности» (music_player); файл нет — фраза"),
+        DeclareLaunchArgument(
+            "ready_sound_gain", default_value="0.8",
+            description="Громкость звука готовности (0..1+)"),
+        DeclareLaunchArgument(
+            "ready_phrase", default_value="Я готов.",
+            description="Фраза готовности (TTS), если ready_sound не найден"),
 
         Node(
             package="mirea_rag_ros",
@@ -186,6 +205,12 @@ def generate_launch_description():
                 "stream_tts": ParameterValue(stream_tts, value_type=bool),
                 "tts_min_chunk_chars": ParameterValue(
                     tts_min_chunk_chars, value_type=int),
+                "announce_ready": ParameterValue(
+                    announce_ready, value_type=bool),
+                "ready_sound": ready_sound,
+                "ready_sound_gain": ParameterValue(
+                    ready_sound_gain, value_type=float),
+                "ready_phrase": ready_phrase,
             }],
         ),
     ])

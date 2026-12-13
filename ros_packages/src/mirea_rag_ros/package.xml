@@ -9,6 +9,8 @@
 
   <depend>rclpy</depend>
   <depend>rds_2p_audio</depend>
+  <!-- Звук/файлы «готовности» (data/sounds) лежат в share rds_2p_commands. -->
+  <depend>rds_2p_commands</depend>
   <!-- Локальный бэкенд (backend:=local): SystemOne/Ask + ChatCompletion.
        llm_msgs_ros — единственный реально импортируемый пакет, и импорты ленивые
        (внутри LocalBackend.__init__), поэтому в режиме api сборка не тянет NPU.
