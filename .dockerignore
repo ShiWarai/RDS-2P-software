@@ -17,6 +17,5 @@ build/
 **/node_modules/
 **/*.pyc
 **/*.log
-**/*.wav
 .env
 **/.env
