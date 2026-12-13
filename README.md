@@ -23,11 +23,11 @@
 
 ```bash
 # Десктоп: twin-симуляция MuJoCo GUI
-docker pull ghcr.io/<owner>/rds-2p-software-desktop:main
-docker run --rm -it --gpus all ghcr.io/<owner>/rds-2p-software-desktop:main
+docker pull ghcr.io/shiwari/rds-2p-software-desktop:main
+docker run --rm -it --gpus all ghcr.io/shiwari/rds-2p-software-desktop:main
 
 # Борт робота (RK3588)
-docker pull ghcr.io/<owner>/rds-2p-software-robot-rk3588:main
+docker pull ghcr.io/shiwari/rds-2p-software-robot-rk3588:main
 ```
 
 Подробности — [`docker/README.md`](docker/README.md).
