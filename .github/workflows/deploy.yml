@@ -156,7 +156,7 @@ jobs:
           echo "digest: $(sha256sum /tmp/ctx-sha.txt | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: ctx-digest-a${{ github.run_attempt }}
+          name: ctx-digest-r${{ github.run_number }}-a${{ github.run_attempt }}
           path: /tmp/ctx-*.zst*
 
       - name: Build (без load — образ после сборки не используется)
