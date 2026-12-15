@@ -404,9 +404,13 @@ class LocalBackend:
         tokens: queue.Queue = queue.Queue()
 
         def feedback(msg) -> None:
-            token = getattr(msg.feedback, "token", "") or ""
-            if token:
-                tokens.put(token)
+            # rkllm_node в каждом фидбеке шлёт accum — префикс того же
+            # аккумулятора, из которого собран result.text. Стрим по accum
+            # устойчив к потере best-effort фидбека: склейка token'ов рвалась
+            # и «проглатывала» хвост.
+            accum = getattr(msg.feedback, "text", "") or ""
+            if accum:
+                tokens.put(accum)
 
         send_future = cli.send_goal_async(goal, feedback_callback=feedback)
         sent = threading.Event()
@@ -428,8 +432,8 @@ class LocalBackend:
         result_future.add_done_callback(lambda _f: tokens.put(None))
         started = time.monotonic()
         first_token_at = None
-        raw = ""
-        n_tokens = 0
+        emitted = ""
+        n_items = 0
         while True:
             try:
                 item = tokens.get(timeout=1.0)
@@ -445,9 +449,11 @@ class LocalBackend:
                 break
             if first_token_at is None:
                 first_token_at = time.monotonic()
-            raw += item
-            n_tokens += 1
-            yield {"type": "token", "content": item}
+            delta = item[len(emitted):] if item.startswith(emitted) else item
+            emitted = item
+            n_items += 1
+            if delta:
+                yield {"type": "token", "content": delta}
 
         try:
             result = result_future.result().result
@@ -460,15 +466,12 @@ class LocalBackend:
                    "error": f"RKLLM: {getattr(result, 'message', 'ошибка')}"}
             return
 
-        answer = (getattr(result, "text", "") or "").strip()
-        if not answer:
-            answer = raw.strip()
-        if answer.startswith(raw) and len(answer) > len(raw):
-            tail = answer[len(raw):]
-            if tail:
-                yield {"type": "token", "content": tail}
-        elif not raw and answer:
-            yield {"type": "token", "content": answer}
+        full = getattr(result, "text", "") or ""
+        answer = full.strip() or emitted.strip()
+        # result.text — финальный тот же аккумулятор: недосланное фидбеками
+        # есть ровно суффикс. Хвост срезается одной операцией, без эвристик.
+        if full.startswith(emitted) and len(full) > len(emitted):
+            yield {"type": "token", "content": full[len(emitted):]}
 
         prefill = float(getattr(result, "prefill_time_ms", 0.0) or 0.0) / 1000.0
         decode = float(getattr(result, "generate_time_ms", 0.0) or 0.0) / 1000.0
@@ -478,7 +481,7 @@ class LocalBackend:
             "answer": answer,
             "ttft": ttft,
             "generation_time": decode or total,
-            "n_tokens": int(getattr(result, "generate_tokens", 0) or n_tokens),
+            "n_tokens": int(getattr(result, "generate_tokens", 0) or n_items),
             "timings": {
                 "llm_ttft": ttft,
                 "llm_decode": decode,

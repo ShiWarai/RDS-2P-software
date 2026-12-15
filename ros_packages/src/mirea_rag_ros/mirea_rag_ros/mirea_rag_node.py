@@ -112,7 +112,7 @@ class TtsChunker:
     _SOFT_PUNCT_RE = re.compile(r"[;:,\n]")
     _HARD_PUNCT_RE = re.compile(r"[.!?…]")
 
-    def __init__(self, min_chars: int = 1,
+    def __init__(self, min_chars: int = 4,
                  min_sentence_chars: int = 20) -> None:
         self.min_chars = max(1, int(min_chars))
         self.min_sentence_chars = max(1, int(min_sentence_chars))
@@ -165,7 +165,9 @@ class TtsChunker:
                         (self._SOFT_PUNCT_RE, self.min_chars),
                         (self._HARD_PUNCT_RE, self.min_sentence_chars)):
                     for m in rx.finditer(region):
-                        if m.end() < thresh:
+                        # Порог считаем по содержательному тексту куска,
+                        # без лидирующего пробела после предыдущей резки.
+                        if len(region[:m.end()].lstrip()) < thresh:
                             continue
                         if any(s < m.start() < e for s, e in blocks):
                             continue
@@ -201,7 +203,14 @@ class MireaRagNode(Node):
         self.declare_parameter("min_query_chars", 2)
         self.declare_parameter("service_call_timeout", 5.0)
         self.declare_parameter("stream_tts", True)
-        self.declare_parameter("tts_min_chunk_chars", 1)
+        # Мягкая пунктуация (запятые) режется с этой длины; жёсткая (.!?) — не
+        # короче 20 (сокращения «к.т.н.», «им.» не рвём). 4 вместо 1: осколки
+        # вида «Да,» / «78,» склеиваются со следующим фрагментом — речь не дробится.
+        self.declare_parameter("tts_min_chunk_chars", 4)
+        # Пауза после публикации последнего куска: столько играет хвост в
+        # буфере плеера (publish_lead + latency). Держим _busy, чтобы следующий
+        # вопрос не наложил «Хм...» на последние слова ответа.
+        self.declare_parameter("speak_tail_guard_sec", 0.8)
         self.declare_parameter("speak_timeout", 120.0)
         # «Хм...» параллельно с расчётом LLM, чтобы не было тишины.
         self.declare_parameter("filler_enabled", True)
@@ -275,6 +284,8 @@ class MireaRagNode(Node):
                             .get_parameter_value().bool_value)
         self._min_chunk = (self.get_parameter("tts_min_chunk_chars")
                            .get_parameter_value().integer_value)
+        self._speak_tail_guard = (self.get_parameter("speak_tail_guard_sec")
+                                  .get_parameter_value().double_value)
         self._speak_timeout = (self.get_parameter("speak_timeout")
                                .get_parameter_value().double_value)
         self._filler_enabled = (self.get_parameter("filler_enabled")
@@ -838,6 +849,9 @@ class MireaRagNode(Node):
             return
 
         if chunker is not None:
+            # Хвост потока уже доганяется в бэкенде (result.text — тот же
+            # аккумулятор, что и фидбеки), поэтому здесь остаётся только
+            # добить буфер чанкера.
             for chunk in chunker.flush():
                 if not spoken_any and not filler_done.is_set():
                     filler_done.wait(timeout=3.0)
@@ -863,6 +877,13 @@ class MireaRagNode(Node):
                 return
             self._speak(spoken, question)
             return
+
+        # Speak возвращается по окончании ПУБЛИКАЦИИ последнего куска; в буфере
+        # плеера ещё играет ~publish_lead+latency хвоста. Не освобождая _busy
+        # раньше времени, не даём следующему «Хм...» наложиться на последние
+        # слова ответа (ощущение «проглоченного» последнего предложения).
+        if spoken_any and self._speak_tail_guard > 0:
+            time.sleep(self._speak_tail_guard)
 
         # Всё произнесено синхронно: стартует окно глушения эха.
         self._speech_end = time.monotonic()
