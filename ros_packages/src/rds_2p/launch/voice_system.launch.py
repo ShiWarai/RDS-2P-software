@@ -203,8 +203,13 @@ def _setup(context, *_args, **_kwargs):
             ]),
         ]),
         launch_arguments={
-            "audio_topic": LaunchConfiguration("output_topic"),
-            "audio_frame_id": LaunchConfiguration("paroli_frame_id"),
+            # Рты должны двигаться по реальному звуку, а не по потоку публикации:
+            # paroli публикует с опережением (publish_lead_sec), и липсинк по
+            # /audio/output убегает вперёд на ~0.5 с. Плеер отдаёт сыгранные
+            # блоки в /audio/played — его и слушаем; фильтр frame_id снимаем
+            # (это микс постмастергейн, а не только tts.paroli).
+            "audio_topic": LaunchConfiguration("lip_sync_audio_topic"),
+            "audio_frame_id": "",
             "face_topic": LaunchConfiguration("lip_sync_face_topic"),
             "manifest_path": LaunchConfiguration("lip_sync_manifest_path"),
             "max_face_hz": LaunchConfiguration("lip_sync_max_face_hz"),
@@ -361,6 +366,13 @@ def generate_launch_description():
                 "paroli_model_root",
                 default_value=os.environ.get("ROS_PAROLI_MODEL_PATH", ""),
                 description="Каталог HF-модели paroli-rknn-ru (внутри ruslan/)",
+            ),
+            DeclareLaunchArgument(
+                "lip_sync_audio_topic",
+                default_value="/audio/played",
+                description="Шина для lip_sync_face: эталон сыгранного аудио от "
+                            "плеера (/audio/played), а не поток публикации "
+                            "(/audio/output, который paroli опережает на lead)",
             ),
             DeclareLaunchArgument(
                 "lip_sync_face_topic",

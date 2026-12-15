@@ -76,6 +76,8 @@ public:
       throw std::runtime_error("invalid master_gain");
     }
     int qos_depth = declare_parameter<int>("qos_depth", 50);
+    const bool publish_reference =
+        declare_parameter<bool>("publish_reference", true);
 
     if (channels_ <= 0 || rate_ <= 0 || block_ms_ <= 0.0) {
       RCLCPP_ERROR(get_logger(),
@@ -161,6 +163,17 @@ public:
         std::bind(&AudioPlayerNode::audio_callback, this, std::placeholders::_1));
 
     evict_timer_ = create_wall_timer(1s, std::bind(&AudioPlayerNode::evict, this));
+
+    // Эталон воспроизведения: те же блоки, что ушли в устройство (RT-колбэк
+    // кладёт их в очередь). Топик "played" ремуатится в /audio/played: его
+    // ждут audio_aec (barge-in) и липсинк — иначе они отстают/спешат на
+    // глубину буфера плеера (= publish_lead у paroli).
+    if (publish_reference) {
+      reference_pub_ = create_publisher<audio_common_msgs::msg::AudioStamped>(
+          "played", rclcpp::QoS(rclcpp::KeepLast(50)));
+      reference_timer_ = create_wall_timer(20ms,
+          std::bind(&AudioPlayerNode::drain_reference, this));
+    }
   }
 
   ~AudioPlayerNode() override {
@@ -192,6 +205,43 @@ private:
     unsigned long partial_blocks = 0;
     size_t min_depth = static_cast<size_t>(-1);
   };
+
+  struct ReferenceBlock {
+    std::vector<float> samples;
+    unsigned long frames = 0;
+  };
+
+  static audio_common_msgs::msg::AudioStamped make_reference_message(
+      const float *data, size_t frames, int channels, int rate,
+      const rclcpp::Time &stamp) {
+    audio_common_msgs::msg::AudioStamped msg;
+    const int64_t ns = stamp.nanoseconds();
+    msg.header.stamp.sec = static_cast<int32_t>(ns / 1000000000LL);
+    msg.header.stamp.nanosec = static_cast<uint32_t>(ns % 1000000000LL);
+    msg.audio.info.format = paFloat32;
+    msg.audio.info.channels = channels;
+    msg.audio.info.rate = rate;
+    msg.audio.info.chunk = static_cast<int32_t>(frames);
+    msg.audio.audio_data.float32_data.assign(data, data + frames * channels);
+    return msg;
+  }
+
+  // Публикуем из таймера, а не из RT-колбэка: аллокации/DDS в RT недопустимы.
+  void drain_reference() {
+    if (!reference_pub_) return;
+    std::deque<ReferenceBlock> batch;
+    {
+      std::lock_guard<std::mutex> lk(mutex_);
+      batch.swap(reference_queue_);
+    }
+    for (auto &b : batch) {
+      if (b.samples.empty()) continue;
+      auto msg = make_reference_message(b.samples.data(), b.frames,
+                                        channels_, rate_, get_clock()->now());
+      msg.header.frame_id = "audio_player";
+      reference_pub_->publish(msg);
+    }
+  }
 
   PaDeviceIndex resolve_device() {
     int count = Pa_GetDeviceCount();
@@ -446,6 +496,18 @@ private:
         out[i] = std::tanh(out[i] * g);
       }
     }
+
+    // Эталон: ровно тот блок, который уходит в устройство (пост-гейн).
+    // Мьютекс уже удерживается; аллокация 20ms-блока сопоставима с аудио_callback.
+    if (self->reference_pub_) {
+      ReferenceBlock rb;
+      rb.samples.assign(out, out + total);
+      rb.frames = nFrames;
+      // Если исполнительный поток встал — дропаем старое, держим свежие кадры.
+      if (self->reference_queue_.size() > 250) self->reference_queue_.pop_front();
+      self->reference_queue_.push_back(std::move(rb));
+    }
+
     return paContinue;
   }
 
@@ -472,6 +534,9 @@ private:
 
   rclcpp::Subscription<audio_common_msgs::msg::AudioStamped>::SharedPtr sub_;
   rclcpp::TimerBase::SharedPtr evict_timer_;
+  rclcpp::Publisher<audio_common_msgs::msg::AudioStamped>::SharedPtr reference_pub_;
+  rclcpp::TimerBase::SharedPtr reference_timer_;
+  std::deque<ReferenceBlock> reference_queue_;  // под mutex_
 };
 
 } // namespace rds_2p_audio

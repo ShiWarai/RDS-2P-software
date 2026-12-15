@@ -161,6 +161,10 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "local_bundle_dir", default_value=str(share_rag / "bundle")),
         DeclareLaunchArgument(
+            "warmup_wait_search", default_value="true",
+            description="Объявлять «готовность» RAG только после загрузки "
+                        "поиска (true) или после OSM/LLM, поиск в фоне (false)"),
+        DeclareLaunchArgument(
             "rag_config", default_value="commands.yaml",
             description="commands.yaml для фильтра команд в RAG"),
         DeclareLaunchArgument(
@@ -315,7 +319,8 @@ def generate_launch_description():
                 "commands_config": LaunchConfiguration("rag_config"),
                 "local_search_backend": LaunchConfiguration(
                     "local_search_backend"),
-                "local_bundle_dir": bundle,
+                "warmup_wait_search": LaunchConfiguration(
+                    "warmup_wait_search"),
                 "local_llm_clear_kv_before_query": "false",
                 "announce_ready": LaunchConfiguration("announce_ready"),
                 "ready_sound": LaunchConfiguration("ready_sound"),

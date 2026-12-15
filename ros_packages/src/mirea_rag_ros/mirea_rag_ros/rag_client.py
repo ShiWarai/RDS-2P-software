@@ -865,9 +865,11 @@ def ask_gated(q: str, history: list, on_token=None,
               backend=None, force_rag: bool = False,
               on_llm_start=None, skip_osm_gate: bool = False
               ) -> tuple[str, list | None, list[dict] | None]:
-    """RAG-поток сквозь OSM-гат, двухэтапный: OSM и /search (только ретривал,
-    CPU) гонятся ПАРАЛЛЕЛЬНО, но LLM-запрос уходит ТОЛЬКО если OSM ответил
-    «да» (LLM-ветка по найденным чанкам). При «нет» — direct-чат, а слот модели
+    """RAG-поток сквозь OSM-гат, двухэтапный: сначала OSM-гат, и только при
+    «да» — /search (только ретривал, CPU) ПОСЛЕДОВАТЕЛЬНО, затем LLM-запрос
+    (LLM-ветка по найденным чанкам). Поиск не гоняется параллельно с OSM:
+    CPU-эмбеддер контентирует с NPU-нодами и замедляет RAG (~3.1 с против
+    ~1.5 с), а на вопросах не по МИРЭА RAG и вовсе не нужен. При «нет» — direct-чат, а слот модели
     на общем LLM-шлюзе свободен. OSM выключен/таймаут/ошибка или /search
      недоступен → полный /ask_stream как usual.
 
@@ -943,15 +945,22 @@ def ask_gated(q: str, history: list, on_token=None,
         except Exception as e:
             sr_state["err"] = str(e)
 
+    # OSM-гат идёт ПЕРВЫМ, последовательно (НЕ параллельно с поиском):
+    # параллельный поиск на CPU (эмбеддер) контентирует с NPU-нодами и
+    # замедляет сам RAG (~3.1 с против ~1.5 с), а на вопросах не по МИРЭА
+    # RAG и вовсе не нужен. Поэтому поиск запускаем только после «да».
     osm_t = threading.Thread(target=osm_worker, daemon=True)
-    sr_t = threading.Thread(target=search_worker, daemon=True)
     osm_t.start()
-    sr_t.start()
+
+    def _start_search() -> None:
+        st = threading.Thread(target=search_worker, daemon=True)
+        st.start()
+        st.join(15.0)
 
     # Быстрый путь для wake-word: не гоняем OSM-гат (он один даёт +1.5…2.5 с).
     # Роль гата играет сам поиск: есть уверенные чанки — RAG-ответ, иначе direct-чат.
     if skip_osm_gate and not force_rag:
-        sr_t.join(15.0)
+        _start_search()
         sr = sr_state.get("res")
         conf = sr.get("conf_score") if isinstance(sr, dict) else None
         if (isinstance(sr, dict) and not sr.get("refuse")
@@ -998,8 +1007,8 @@ def ask_gated(q: str, history: list, on_token=None,
                 f"direct-чат ({backend.name}, поиск отключён)",
                 "RAG-поиск отключён — прямой ответ моделью")
 
-        # «да» — поиск уже гонялся параллельно с OSM, обычно готов
-        sr_t.join(15.0)
+        # «да» — теперь запускаем поиск последовательно (после гата)
+        _start_search()
         if sr_state.get("res") is not None:
             done_state = {}
             sr = sr_state["res"]

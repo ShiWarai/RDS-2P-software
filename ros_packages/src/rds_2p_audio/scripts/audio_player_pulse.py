@@ -15,6 +15,7 @@ QoS best_effort (совместим со всеми издателями /audio/
 """
 from __future__ import annotations
 
+import array
 import os
 import queue
 import subprocess
@@ -26,6 +27,8 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 from audio_common_msgs.msg import AudioStamped
+
+PA_INT16 = 8  # portaudio paInt16
 
 
 def _pcm_bytes(msg: AudioStamped, gain: float) -> bytes:
@@ -63,6 +66,7 @@ class AudioPlayerPulse(Node):
         self.declare_parameter("latency_ms", 200)
         self.declare_parameter("lead_ms", 300)      # фикс. преролл старта (пресёт кластер)
         self.declare_parameter("silence_gap_ms", 400)  # тише этого паузы не греем
+        self.declare_parameter("publish_reference", True)  # эталон в "played" (липинк/AEC)
         self.topic = self.get_parameter("topic").value
         self.sink = self.get_parameter("pulse_sink").value or ""
         self.server = self.get_parameter("pulse_server").value or ""
@@ -81,6 +85,13 @@ class AudioPlayerPulse(Node):
         self.stop = threading.Event()
         self.create_subscription(AudioStamped, self.topic, self.on_audio,
                                  QoSProfile(depth=depth, reliability=ReliabilityPolicy.BEST_EFFORT))
+        self.ref_pub = None
+        if bool(self.get_parameter("publish_reference").value):
+            # Тот же контракт, что у C++ плеера: "played" ремуатится в
+            # /audio/played; блоки публикуются по факту записи в pacat.
+            self.ref_pub = self.create_publisher(
+                AudioStamped, "played",
+                QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE))
         self.writer = threading.Thread(target=self._write_loop, daemon=True)
         self.writer.start()
         self.get_logger().info(
@@ -151,6 +162,21 @@ class AudioPlayerPulse(Node):
         self.proc.stdin.write(data)
         self.proc.stdin.flush()
 
+    def _publish_reference(self, rate, channels, pcm: bytes):
+        if self.ref_pub is None:
+            return
+        arr = array.array("h")
+        arr.frombytes(pcm)
+        msg = AudioStamped()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = "audio_player"
+        msg.audio.info.format = PA_INT16
+        msg.audio.info.channels = channels
+        msg.audio.info.rate = rate
+        msg.audio.info.chunk = len(arr) // max(1, channels)
+        msg.audio.audio_data.int16_data = arr
+        self.ref_pub.publish(msg)
+
     def _write_loop(self):
         warmed = False   # лили ли тишину в текущей паузе (греем канал однократно)
         pending = None   # чанк изъят из очереди, ждём накопления lead (не выбрасываем!)
@@ -197,6 +223,7 @@ class AudioPlayerPulse(Node):
                 self._kill()
                 warmed = False
                 continue
+            self._publish_reference(rate, channels, pcm)
             self.buf_ms -= len(pcm) / 2.0 / rate * 1000.0
             if self.buf_ms < 0:
                 self.buf_ms = 0.0

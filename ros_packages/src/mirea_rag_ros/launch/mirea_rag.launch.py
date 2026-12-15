@@ -58,6 +58,7 @@ def generate_launch_description():
     filler_enabled = LaunchConfiguration("filler_enabled")
     filler_text = LaunchConfiguration("filler_text")
     warmup_on_start = LaunchConfiguration("warmup_on_start")
+    warmup_wait_search = LaunchConfiguration("warmup_wait_search")
     osm_gate_enabled = LaunchConfiguration("osm_gate_enabled")
     command_filter_enabled = LaunchConfiguration("command_filter_enabled")
     command_filter_config = LaunchConfiguration("command_filter_config")
@@ -67,6 +68,23 @@ def generate_launch_description():
     ready_sound = LaunchConfiguration("ready_sound")
     ready_sound_gain = LaunchConfiguration("ready_sound_gain")
     ready_phrase = LaunchConfiguration("ready_phrase")
+
+    # Локальный энкодер Qwen3-Embedding грузится с диска. Запрещаем
+    # huggingface_hub/transformers ходить в сеть (offline-режим), иначе при
+    # обрыве Wi-Fi загрузка модели виснет на сетевых таймаутах/ретраях и
+    # прогрев/первый вопрос тормозят. Локальный путь модели пробрасываем из
+    # окружения (ros_packages/.env), если он задан; иначе нода сама возьмёт его
+    # из ~/.config/mirea_rag/mirea_rag.env.
+    extra_env = {
+        "MIREA_RAG_ENV": env_file,
+        "MIREA_RAG_BUNDLE": bundle,
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+        "HF_HUB_DISABLE_TELEMETRY": "1",
+    }
+    if os.environ.get("MIREA_RAG_EMBEDDING_MODEL"):
+        extra_env["MIREA_RAG_EMBEDDING_MODEL"] = os.environ[
+            "MIREA_RAG_EMBEDDING_MODEL"]
 
     return LaunchDescription([
         DeclareLaunchArgument("transcription_topic",
@@ -121,6 +139,11 @@ def generate_launch_description():
             "warmup_on_start", default_value="true",
             description="Прогреть OSM, RAG-поиск и LLM при старте"),
         DeclareLaunchArgument(
+            "warmup_wait_search", default_value="true",
+            description="Ждать готовности RAG-поиска перед объявлением "
+                        "«готовность»; false — объявлять после OSM/LLM, "
+                        "поиск догрузится в фоне"),
+        DeclareLaunchArgument(
             "osm_gate_enabled", default_value="true",
             description="true — OSM-гат «это про МИРЭА?»; false — быстрый путь "
                         "по уверенности локального поиска"),
@@ -137,7 +160,7 @@ def generate_launch_description():
                         "На живой панде плеер локален — стрим бесшовен; на desktop-WAN могут "
                         "быть дыры -> там предпочтительнее false или буферize плеера"),
         DeclareLaunchArgument(
-            "tts_min_chunk_chars", default_value="20",
+            "tts_min_chunk_chars", default_value="1",
             description="Минимум символов на Speak-кусок в потоковом режиме (только при stream_tts:=true)"),
         DeclareLaunchArgument(
             "announce_ready", default_value="true",
@@ -160,10 +183,7 @@ def generate_launch_description():
             name="mirea_rag",
             output="screen",
             emulate_tty=True,
-            additional_env={
-                "MIREA_RAG_ENV": env_file,
-                "MIREA_RAG_BUNDLE": bundle,
-            },
+            additional_env=extra_env,
             parameters=[{
                 "transcription_topic": topic,
                 "speak_service": service,
@@ -197,6 +217,8 @@ def generate_launch_description():
                 "filler_text": filler_text,
                 "warmup_on_start": ParameterValue(
                     warmup_on_start, value_type=bool),
+                "warmup_wait_search": ParameterValue(
+                    warmup_wait_search, value_type=bool),
                 "osm_gate_enabled": ParameterValue(
                     osm_gate_enabled, value_type=bool),
                 "command_filter_enabled": ParameterValue(

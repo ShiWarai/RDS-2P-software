@@ -53,6 +53,7 @@ def _opaque_audio_nodes(context, *_args, **_kwargs):
                 "qos_depth": ParameterValue(LaunchConfiguration("qos_depth"), value_type=int),
                 "lead_ms": ParameterValue(LaunchConfiguration("player_lead_ms"), value_type=int),
             }],
+            remappings=[("played", "/audio/played")],
             emulate_tty=True,
             respawn=True,
             respawn_delay=1.0,

@@ -100,19 +100,22 @@ def _tts_clean(text: str) -> str:
 class TtsChunker:
     """Сырые токены ответа → куски для TTS по знакам препинания.
 
-    Кусок отрезается на первом знаке препинания (. ! ? … ; : , или перевод
-    строки), когда накопилось не меньше min_chars символов — робот начинает
-    говорить с первой фразы, не дожидаясь конца генерации. nospeak-теги не
-    рвутся: резать можно только там, где все теги закрыты; сам тег фильтруется
-    speakable() уже на куске. flush() отдаёт остаток (незакрытый тег в хвосте
-    потока отбрасывается).
+    Два порога: мягкая пунктуация (запятая, точка с запятой, двоеточие,
+    перенос) режет при min_chars (по умолчанию 1) — робот начинает говорить
+    с первой фразы; жёсткая (точка, !, ?, …) — при min_sentence_chars
+    (по умолчанию 20), чтобы не рвать сокращения типа «к.т.н.», «им.».
+    nospeak-теги не рвутся: резать можно только там, где все теги закрыты;
+    сам тег фильтруется speakable() уже на куске. flush() отдаёт остаток.
     """
 
     _TAG_RE = re.compile(r"</?(?:" + "|".join(GROUPS) + r")>")
-    _PUNCT_RE = re.compile(r"[.!?…;:,\n]")
+    _SOFT_PUNCT_RE = re.compile(r"[;:,\n]")
+    _HARD_PUNCT_RE = re.compile(r"[.!?…]")
 
-    def __init__(self, min_chars: int = 20) -> None:
+    def __init__(self, min_chars: int = 1,
+                 min_sentence_chars: int = 20) -> None:
         self.min_chars = max(1, int(min_chars))
+        self.min_sentence_chars = max(1, int(min_sentence_chars))
         self.buf = ""
 
     def feed(self, piece: str) -> list[str]:
@@ -135,6 +138,18 @@ class TtsChunker:
                 depth += 1
         return open_at if depth > 0 else len(self.buf)
 
+    @staticmethod
+    def _is_abbrev_dot(region: str, m) -> bool:
+        """Точка-аббревиатура: «к.т.н.», «им.», «проф.», «доц.»."""
+        pos = m.start()
+        # Точка сразу перед строчной буквой: «к.т.»
+        if pos + 1 < len(region) and region[pos + 1].islower():
+            return True
+        # Короткое слово (≤4 букв) перед точкой: «им.», «доц.», «проф.»
+        ws = region.rfind(' ', 0, pos)
+        word = region[ws + 1:pos]
+        return 1 <= len(word) <= 4 and word.isalpha()
+
     def _drain(self, final: bool) -> list[str]:
         out: list[str] = []
         while True:
@@ -146,10 +161,20 @@ class TtsChunker:
             if final:
                 cut = safe
             else:
-                for m in self._PUNCT_RE.finditer(region):
-                    if m.end() >= self.min_chars and not any(
-                            s < m.start() < e for s, e in blocks):
+                for rx, thresh in (
+                        (self._SOFT_PUNCT_RE, self.min_chars),
+                        (self._HARD_PUNCT_RE, self.min_sentence_chars)):
+                    for m in rx.finditer(region):
+                        if m.end() < thresh:
+                            continue
+                        if any(s < m.start() < e for s, e in blocks):
+                            continue
+                        if (m.group(0) == '.'
+                                and self._is_abbrev_dot(region, m)):
+                            continue
                         cut = m.end()
+                        break
+                    if cut > 0:
                         break
             if cut <= 0:
                 break
@@ -176,7 +201,7 @@ class MireaRagNode(Node):
         self.declare_parameter("min_query_chars", 2)
         self.declare_parameter("service_call_timeout", 5.0)
         self.declare_parameter("stream_tts", True)
-        self.declare_parameter("tts_min_chunk_chars", 20)
+        self.declare_parameter("tts_min_chunk_chars", 1)
         self.declare_parameter("speak_timeout", 120.0)
         # «Хм...» параллельно с расчётом LLM, чтобы не было тишины.
         self.declare_parameter("filler_enabled", True)
