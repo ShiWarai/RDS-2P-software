@@ -5,8 +5,8 @@
 [![Deploy](https://github.com/ShiWarai/RDS-2P-software/actions/workflows/deploy.yml/badge.svg)](https://github.com/ShiWarai/RDS-2P-software/actions/workflows/deploy.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![ROS 2 Humble](https://img.shields.io/badge/ROS%202-Humble-blueviolet.svg)](https://docs.ros.org/en/humble/index.html)
-[![Platform](https://img.shields.io/badge/platform-linux%20amd64%20%7C%20arm64-orange.svg)]
-[![Docker](https://img.shields.io/badge/docker-GHCR-blue.svg)]
+[![Platform](https://img.shields.io/badge/platform-arm64-orange.svg)](https://github.com/ShiWarai/RDS-2P-software)
+[![Docker](https://img.shields.io/badge/docker-GHCR-blue.svg)](https://github.com/ShiWarai/RDS-2P-software/pkgs/container/rds-2p-software-desktop)
 
 ## Возможности
 
