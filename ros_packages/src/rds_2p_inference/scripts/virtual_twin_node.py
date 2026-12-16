@@ -47,6 +47,7 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy, HistoryPo
 from sensor_msgs.msg import JointState, Imu
 from nav_msgs.msg import Odometry
 from ftservo_ros.msg import MotorParams, MotorJointMapping
+from std_srvs.srv import Trigger
 
 
 
@@ -120,6 +121,8 @@ class VirtualTwinNode(Node):
         super().__init__('rds2p_simulation')
         
         self.joint_names = joint_names
+        self._sim_model = None
+        self._sim_data = None
         self.joint_commands_received = np.zeros(12, dtype=np.float32)
         # MuJoCo = физические сервы + тело. Два входа, как на реальном роботе:
         # 1) /joint_commands (политика/телеоп) → ctrl напрямую (один хоп,
@@ -229,7 +232,12 @@ class VirtualTwinNode(Node):
             '/odom/raw',
             self.sensor_qos
         )
-        
+
+        # Reset-сервис для MuJoCo-сцены (Options+X с джойстика)
+        self._sim_reset = None
+        self._reset_srv = self.create_service(
+            Trigger, '/sim/reset', self._handle_reset)
+
         self.get_logger().info('Simulation Node started')
         
         # Timer for publishing sensor data at control frequency
@@ -321,6 +329,32 @@ class VirtualTwinNode(Node):
         if sim_data_cache['odom_msg'] is not None:
             sim_data_cache['odom_msg'].header.stamp = self.get_clock().now().to_msg()
             self.odom_pub.publish(sim_data_cache['odom_msg'])
+
+    def set_sim_ref(self, model, data):
+        """Store model/data references for reset service."""
+        self._sim_model = model
+        self._sim_data = data
+
+    def _handle_reset(self, request, response):
+        """Reset MuJoCo simulation to keyframe 0."""
+        if self._sim_model is None or self._sim_data is None:
+            response.success = False
+            response.message = 'model/data not yet initialized'
+            return response
+        mujoco.mj_resetDataKeyframe(self._sim_model, self._sim_data, 0)
+        # Сбросить ctrl (мушки могут держать последний target)
+        self._sim_data.ctrl[:] = 0.0
+        self._sim_data.qvel[:] = 0.0
+        self._jc_time = 0.0
+        self._motor_enabled.clear()
+        self._applied = np.zeros(12, dtype=np.float32)
+        self._gain0 = None
+        self._bias0 = None
+        self._torque_prev = None
+        self.get_logger().info('Simulation reset to keyframe 0')
+        response.success = True
+        response.message = 'Simulation reset to keyframe 0'
+        return response
 
 
 def setup_simulation():
@@ -493,6 +527,7 @@ def main():
             # Run headless simulation
             print("Starting MuJoCo simulation in headless mode...")
             model, data = setup_simulation()
+            node.set_sim_ref(model, data)
             run_headless_simulation(model, data)
         else:
             import mujoco.viewer as viewer

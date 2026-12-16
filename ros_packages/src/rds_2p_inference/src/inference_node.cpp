@@ -25,6 +25,7 @@
 #include <geometry_msgs/msg/twist.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <std_msgs/msg/bool.hpp>
+#include <std_srvs/srv/trigger.hpp>
 #include <rmw/qos_profiles.h>
 #include <ament_index_cpp/get_package_share_directory.hpp>
 
@@ -75,6 +76,8 @@ public:
       r1_pressed_(false),
       inference_enabled_(true),
       triangle_pressed_(false),
+      options_pressed_(false),
+      x_pressed_(false),
       require_control_input_(true),
       control_timeout_sec_(0.5),
       cmd_vel_seen_(false),
@@ -163,6 +166,9 @@ public:
       std::bind(&InferenceNode::joy_callback, this, std::placeholders::_1)
     );
 
+    // Клиент сброса сцены симуляции (Options+X)
+    sim_reset_client_ = this->create_client<std_srvs::srv::Trigger>("/sim/reset");
+
     // Публикатор команд суставов
     joint_commands_pub_ = this->create_publisher<sensor_msgs::msg::JointState>(
       "/joint_commands",
@@ -182,7 +188,8 @@ public:
     RCLCPP_INFO(this->get_logger(), "Публикация: /joint_commands (50Hz)");
     RCLCPP_INFO(this->get_logger(), "QoS оптимизирован для минимальной задержки");
     RCLCPP_INFO(this->get_logger(), "Обновление наклона активируется кнопкой R1");
-    RCLCPP_INFO(this->get_logger(), "Включение/выключение инференса - кнопка треугольник");
+    RCLCPP_INFO(this->get_logger(), "Options+△ — вкл/выкл инференс");
+    RCLCPP_INFO(this->get_logger(), "Options+X — сброс сцены симуляции");
     RCLCPP_INFO(this->get_logger(), "=== Inference Node готов! ===");
   }
 
@@ -220,12 +227,20 @@ private:
   }
 
   void joy_callback(const sensor_msgs::msg::Joy::SharedPtr msg) {
+    // Дебаг: логирование кнопок (OPT/X/TRI)
+    if (msg->buttons.size() > 10) {
+      RCLCPP_DEBUG(this->get_logger(),
+        "joy buttons: opt=%d x=%d tri=%d r1=%d (all: %zu)",
+        msg->buttons[6], msg->buttons[0], msg->buttons[3], msg->buttons[10],
+        msg->buttons.size());
+    }
+
     // Проверяем состояние кнопки R1 (кнопка 10 для PS4)
     bool r1_pressed = false;
     if (msg->buttons.size() > 10) {
       r1_pressed = (msg->buttons[10] == 1);
     }
-    
+
     // Проверяем, было ли изменение состояния R1
     bool r1_was_pressed = false;
     {
@@ -233,33 +248,55 @@ private:
       r1_was_pressed = r1_pressed_;
       r1_pressed_ = r1_pressed;
     }
-    
+
     // Если R1 была нажата, а теперь отпущена - возвращаемся к дефолтной позе
     if (r1_was_pressed && !r1_pressed) {
       controller_->set_default_angles(DEFAULT_ANGLES);
       RCLCPP_INFO(this->get_logger(), "R1 отпущена - возврат к дефолтной позе");
     }
 
-    // Проверяем состояние кнопки треугольник (кнопка 3 для PS4)
+    // Состояние кнопок для комбинаций
+    bool options_pressed = false;
+    bool x_pressed = false;
     bool triangle_pressed = false;
-    if (msg->buttons.size() > 3) {
+    if (msg->buttons.size() > 10) {
+      options_pressed = (msg->buttons[6] == 1);
+      x_pressed = (msg->buttons[0] == 1);
       triangle_pressed = (msg->buttons[3] == 1);
     }
-    
-    // Проверяем, было ли изменение состояния треугольник (edge detection)
-    bool triangle_was_pressed = false;
+
+    // Options + △ (edge): toggle inference
+    bool options_was = false;
+    bool triangle_was = false;
+    bool x_was = false;
     {
       std::lock_guard<std::mutex> lock(triangle_mutex_);
-      triangle_was_pressed = triangle_pressed_;
+      options_was = options_pressed_;
+      triangle_was = triangle_pressed_;
+      x_was = x_pressed_;
+      options_pressed_ = options_pressed;
       triangle_pressed_ = triangle_pressed;
+      x_pressed_ = x_pressed;
     }
-    
-    // Если треугольник была нажата (переход из 0 в 1) - переключаем инференс
-    if (!triangle_was_pressed && triangle_pressed) {
+
+    if (options_pressed && triangle_pressed && !triangle_was) {
       std::lock_guard<std::mutex> lock(inference_enabled_mutex_);
       inference_enabled_ = !inference_enabled_;
-      RCLCPP_INFO(this->get_logger(), "Кнопка треугольник нажата - инференс %s",
+      RCLCPP_INFO(this->get_logger(), "Options+△ — инференс %s",
                   inference_enabled_ ? "включен" : "выключен");
+    }
+
+    // Options + X (edge): reset simulation scene
+    if (options_pressed && x_pressed && !x_was) {
+      if (sim_reset_client_ && sim_reset_client_->wait_for_service(
+            std::chrono::milliseconds(100))) {
+        auto req = std::make_shared<std_srvs::srv::Trigger::Request>();
+        sim_reset_client_->async_send_request(req);
+        RCLCPP_INFO(this->get_logger(), "Options+X — запрошен сброс сцены");
+      } else {
+        RCLCPP_WARN(this->get_logger(),
+                    "Options+X — сервис /sim/reset недоступен (симуляция не запущена?)");
+      }
     }
   }
 
@@ -459,6 +496,13 @@ private:
   // Состояние кнопки треугольник
   bool triangle_pressed_;
   std::mutex triangle_mutex_;
+
+  // Состояние кнопок Options и X (комбинации)
+  bool options_pressed_;
+  bool x_pressed_;
+
+  // Клиент reset-сервиса симуляции
+  rclcpp::Client<std_srvs::srv::Trigger>::SharedPtr sim_reset_client_;
 
   // Защита походки от запуска без источника управления
   // (свежий /cmd_vel + active cmd_vel_mux)
