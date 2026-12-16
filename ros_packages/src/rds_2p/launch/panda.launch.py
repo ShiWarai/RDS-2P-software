@@ -253,6 +253,17 @@ def generate_launch_description():
             launch_arguments={
                 "encoder_model_path": LaunchConfiguration("encoder_model_path"),
                 "llm_model_path": LaunchConfiguration("llm_model_path"),
+                "max_context_len": os.environ.get(
+                    "ROS_LLM_MAX_CONTEXT_LEN", "16384"),
+                "apply_chat_template": os.environ.get(
+                    "ROS_LLM_APPLY_CHAT_TEMPLATE", "false"),
+                "chat_template_system": os.environ.get(
+                    "ROS_LLM_CHAT_TEMPLATE_SYSTEM", ""),
+                "chat_template_prefix": os.environ.get(
+                    "ROS_LLM_CHAT_TEMPLATE_PREFIX", "<|im_start|>user\\n"),
+                "chat_template_postfix": os.environ.get(
+                    "ROS_LLM_CHAT_TEMPLATE_POSTFIX",
+                    "<|im_end|>\\n<|im_start|>assistant\\n"),
             }.items(),
         ),
         IncludeLaunchDescription(

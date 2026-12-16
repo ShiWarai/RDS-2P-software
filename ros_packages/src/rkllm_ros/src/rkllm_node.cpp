@@ -256,9 +256,10 @@ public:
     rknn_core_num_ = get_parameter("rknn_core_num").as_int();
     apply_chat_template_ = get_parameter("apply_chat_template").as_bool();
     chat_template_system_ = get_parameter("chat_template_system").as_string();
-    if (chat_template_system_.empty()) {
-      chat_template_system_ =
-        "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n";
+    if (chat_template_system_ == "@none") {
+      // Явный пустой system (Gemma-4: <bos> только один раз, повторный
+      // <bos> на каждый goal заставлял модель пересказывать историю).
+      chat_template_system_.clear();
     }
     chat_template_prefix_ = get_parameter("chat_template_prefix").as_string();
     chat_template_postfix_ = get_parameter("chat_template_postfix").as_string();

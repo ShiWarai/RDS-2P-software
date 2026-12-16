@@ -7,7 +7,7 @@ from ament_index_python.packages import get_package_prefix
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -33,7 +33,10 @@ def generate_launch_description():
             description='Путь к LLM (.rkllm)',
         ),
         DeclareLaunchArgument('max_new_tokens', default_value='2048'),
-        DeclareLaunchArgument('max_context_len', default_value='16384'),
+        DeclareLaunchArgument(
+            'max_context_len',
+            default_value=os.environ.get('ROS_LLM_MAX_CONTEXT_LEN', '16384'),
+            description='Контекст модели'),
         DeclareLaunchArgument('rknn_core_num', default_value='3'),
         DeclareLaunchArgument('img_start', default_value='<|vision_start|>'),
         DeclareLaunchArgument('img_end', default_value='<|vision_end|>'),
@@ -41,12 +44,12 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'top_k',
             default_value='20',
-            description='Top-K (дефолт как generation_config Qwen3-VL-2B-Instruct на HF)',
+            description='Top-K',
         ),
         DeclareLaunchArgument(
             'top_p',
             default_value='0.8',
-            description='Top-P (дефолт как generation_config Qwen3-VL-2B-Instruct на HF)',
+            description='Top-P',
         ),
         DeclareLaunchArgument(
             'temperature',
@@ -80,13 +83,31 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'apply_chat_template',
-            default_value='false',
+            default_value=os.environ.get('ROS_LLM_APPLY_CHAT_TEMPLATE', 'false'),
             description='true: rkllm_set_chat_template (отключает встроенный шаблон .rkllm); false: шаблон модели',
         ),
         DeclareLaunchArgument(
             'system_prompt',
             default_value='',
             description='Строка system для rkllm_set_chat_template: пробрасывается в chat_template_system (если пусто — дефолт ноды). Имеет смысл при apply_chat_template:=true.',
+        ),
+        DeclareLaunchArgument(
+            'chat_template_system',
+            default_value=os.environ.get('ROS_LLM_CHAT_TEMPLATE_SYSTEM', ''),
+            description='Строка system шаблона (Gemma-4: @none — пустой system, <bos> один раз на сессию). Пустая строка — дефолт ноды (Qwen ChatML).',
+        ),
+        DeclareLaunchArgument(
+            'chat_template_prefix',
+            default_value=os.environ.get(
+                'ROS_LLM_CHAT_TEMPLATE_PREFIX', '<|im_start|>user\n'),
+            description='Префикс пользовательского turno (Gemma-4: <|turn>user\\n).',
+        ),
+        DeclareLaunchArgument(
+            'chat_template_postfix',
+            default_value=os.environ.get(
+                'ROS_LLM_CHAT_TEMPLATE_POSTFIX',
+                '<|im_end|>\\n<|im_start|>assistant\\n'),
+            description='Постфик после user-текста (Gemma-4: <turn|>\\n<|turn>model\\n).',
         ),
         DeclareLaunchArgument(
             'answer_log_max_chars', default_value='500',
@@ -126,7 +147,12 @@ def generate_launch_description():
                 'apply_chat_template': ParameterValue(
                     LaunchConfiguration('apply_chat_template'), value_type=bool),
                 'chat_template_system': ParameterValue(
-                    LaunchConfiguration('system_prompt'), value_type=str),
+                    PythonExpression([
+                        "'", LaunchConfiguration('system_prompt'), "' + '",
+                        LaunchConfiguration('chat_template_system'), "'"]),
+                    value_type=str),
+                'chat_template_prefix': LaunchConfiguration('chat_template_prefix'),
+                'chat_template_postfix': LaunchConfiguration('chat_template_postfix'),
                 'answer_log_max_chars': ParameterValue(
                     LaunchConfiguration('answer_log_max_chars'), value_type=int),
             }],

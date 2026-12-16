@@ -80,7 +80,8 @@ public:
       cmd_vel_seen_(false),
       mux_active_seen_(false),
       mux_active_(false),
-      hold_pose_published_(false)
+      hold_pose_published_(false),
+      control_blocked_logged_(false)
   {
     // Защита от runaway: inference работает только при свежем /cmd_vel от
     // cmd_vel_mux и активном источнике в mux. Если mux не запущен, достаточно
@@ -370,10 +371,13 @@ private:
       if (!cmd_vel_fresh || !mux_ok) {
         // Не оставляем последнюю ненулевую команду в контроллере.
         controller_->set_cmd_vel(0.0f, 0.0f, 0.0f);
-        RCLCPP_WARN_THROTTLE(
-          this->get_logger(), *this->get_clock(), 2000,
-          "Нет источника управления (свежий /cmd_vel и active cmd_vel_mux) — "
-          "inference заблокирован");
+        if (!control_blocked_logged_) {
+          control_blocked_logged_ = true;
+          RCLCPP_WARN(
+            this->get_logger(),
+            "Нет источника управления (свежий /cmd_vel и active cmd_vel_mux) — "
+            "inference заблокирован");
+        }
 
         bool publish_hold = false;
         {
@@ -401,6 +405,10 @@ private:
       // следующей потере источника.
       std::lock_guard<std::mutex> lock(hold_pose_mutex_);
       hold_pose_published_ = false;
+      if (control_blocked_logged_) {
+        control_blocked_logged_ = false;
+        RCLCPP_INFO(this->get_logger(), "Источник управления вернулся");
+      }
     }
 
     // Проверяем, можно ли запустить inference
@@ -460,6 +468,7 @@ private:
   bool mux_active_seen_;
   bool mux_active_;
   bool hold_pose_published_;
+  bool control_blocked_logged_;
   std::chrono::steady_clock::time_point last_cmd_vel_time_;
   std::chrono::steady_clock::time_point last_mux_active_time_;
   std::mutex cmd_vel_mutex_;

@@ -90,10 +90,24 @@ _MIREA_CANON = "РТУ МИРЭА"
 
 # Локальные модели иногда отвечают Markdown-разметкой; вслух её читать нельзя.
 _TTS_MARKDOWN_RE = re.compile(r"[*_`#>|]+")
+# RKLLM отдаёт переносы строк экранированными (\ + n literals) — вслух
+# озвучиваются как «бэкслэш-эн»; кавычки модели тоже не читаем.
+_TTS_ESCAPES_RE = re.compile(r"\\[nrt]")
+_TTS_QUOTES_RE = re.compile(r"[\"'«»„“”]")
+# Всё, что robot не озвучит осмысленно (эмоджи, стрелки, рамки, псевдографика),
+# вырезается: в белом списке только буквы (рус/англ), цифры, пробелы и знаки
+# препинания. Остальное -> пробел.
+_TTS_KEEP_RE = re.compile(
+    r"[^A-Za-zА-Яа-яЁё0-9\s.,;:!?…\-—–()\[\]%№]+"
+)
 
 
 def _tts_clean(text: str) -> str:
-    text = _TTS_MARKDOWN_RE.sub(" ", text or "")
+    text = _TTS_ESCAPES_RE.sub(" ", text or "")
+    text = _TTS_MARKDOWN_RE.sub(" ", text)
+    text = _TTS_QUOTES_RE.sub(" ", text)
+    text = _TTS_KEEP_RE.sub(" ", text)
+    text = re.sub(r"[ \t]+([.,;:!?)\]])", r"\1", text)
     return re.sub(r"[ \t]{2,}", " ", text).strip()
 
 
