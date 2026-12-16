@@ -43,8 +43,9 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 COPY rosdep-manifest/ /opt/rds2p/ros-ws/
 
 RUN rm -f /var/lib/apt/lists/lock /var/lib/dpkg/lock /var/lib/dpkg/lock-frontend; \
-    rosdep init || true \
+    rosdep init 2>/dev/null || true \
     && rosdep update --rosdistro=humble \
+    && echo 'Acquire::Retries "3";' > /etc/apt/apt.conf.d/80-retries \
     && apt-get update \
     && rosdep install --from-paths /opt/rds2p/ros-ws/src --ignore-src -r -y
 
@@ -101,7 +102,9 @@ RUN for d in /opt/rds2p/install/*/lib; do \
 FROM ${ROS_BASE} AS runtime
 ARG DEBIAN_FRONTEND=noninteractive
 RUN rm -f /var/lib/apt/lists/lock /var/lib/dpkg/lock /var/lib/dpkg/lock-frontend; \
-    apt-get update && apt-get install -y --no-install-recommends \
+    echo 'Acquire::Retries "3";' > /etc/apt/apt.conf.d/80-retries \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
       libasound2 libasound2-plugins libpulse0 libsoxr0 libportaudio2 libwebrtc-audio-processing1 libglfw3 \
       pulseaudio-utils \
       libgl1 libglu1-mesa libegl1 libgles2 \

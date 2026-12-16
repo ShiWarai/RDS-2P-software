@@ -227,10 +227,12 @@ class VirtualTwinNode(Node):
         )
 
         # Виртуальный одометр = mtf02p на железе: позиция/скорость базы из физики.
+        # RELIABLE — совместимость с mtf02p_odom_node и odom_fusion_node
+        # (BEST_EFFORT давал incompatible QoS и odom_fusion не получал /odom/raw).
         self.odom_pub = self.create_publisher(
             Odometry,
             '/odom/raw',
-            self.sensor_qos
+            self.joint_states_qos
         )
 
         # Reset-сервис для MuJoCo-сцены (Options+X с джойстика)
@@ -319,7 +321,6 @@ class VirtualTwinNode(Node):
     def publish_timer_callback(self):
         """Publish sensor data from simulation cache."""
         if sim_data_cache['imu_msg'] is not None:
-            # Обновляем временную метку IMU
             sim_data_cache['imu_msg'].header.stamp = self.get_clock().now().to_msg()
             self.imu_pub.publish(sim_data_cache['imu_msg'])
         if sim_data_cache['joint_states_msg'] is not None:
