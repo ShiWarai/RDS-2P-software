@@ -32,13 +32,21 @@ commands:
     sound: death1.wav
     face: smileW.png
 
-  pray:
-    keywords: ["служить"]
-    sound: bleat2.wav
-    face: null
+  # «Служить» — приглушена (см. panda_commands.yaml).
+  # pray:
+  #   keywords: ["служить"]
+  #   sound: bleat2.wav
+  #   face: null
 
   reconnect_joystick:
     keywords: ["держи джойстик", "возьми джойстик", "подключись к джойстику"]
     sound: bleat3.wav
     face: null
     allow_real_joystick_script: false
+
+  # Справка: в regex-режиме нет TTS-«say», поэтому только подтверждающий звук.
+  # Полную проговариваемую инструкцию даёт OSM-режим (panda_commands.yaml, ветка help/say).
+  help:
+    keywords: ["помощь", "справка", "что ты умеешь", "какие команды", "список команд"]
+    sound: idle1.wav
+    face: smile240x280.png

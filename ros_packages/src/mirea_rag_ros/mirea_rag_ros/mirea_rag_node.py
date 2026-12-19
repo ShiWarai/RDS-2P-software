@@ -321,7 +321,7 @@ class MireaRagNode(Node):
         self._ready_sound_gain = (self.get_parameter("ready_sound_gain")
                                   .get_parameter_value().double_value)
         self._ready_phrase = (self.get_parameter("ready_phrase")
-                              .get_parameter_value().string_value.strip())
+                               .get_parameter_value().string_value.strip())
         self._warming = bool(self._warmup_enabled)
         self._pending_text: str | None = None
         self._wake_required = (self.get_parameter("wake_word_required")

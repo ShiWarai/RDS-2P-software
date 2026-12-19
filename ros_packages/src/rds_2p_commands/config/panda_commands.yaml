@@ -45,16 +45,25 @@ then:
         examples: ["кувырок", "перевернись", "сальто", "вращайся"]
         then:
           - {kind: command, command: rotate, label: "кувырок"}
-      - id: pray
-        name: Служить
-        examples: ["служить", "служи"]
-        then:
-          - {kind: command, command: pray, label: "служить"}
+      # «Служить» (зайка) — приглушена: команда временно выключена.
+      # - id: pray
+      #   name: Служить
+      #   examples: ["служить", "служи"]
+      #   then:
+      #     - {kind: command, command: pray, label: "служить"}
       - id: reconnect_joystick
         name: Джойстик
         examples: ["держи джойстик", "возьми джойстик", "подключись к джойстику"]
         then:
           - {kind: command, command: reconnect_joystick, label: "джойстик"}
+      # Справка: sound — подтверждающий звук как у рутин (data/sounds,
+      # тот же плеер/топик, что у give_paw), затем проговаривание инструкции.
+      # Текст — единый источник data/panda_help.txt.
+      - id: help
+        name: Помощь
+        examples: ["помощь", "справка", "что ты умеешь", "какие команды", "список команд", "расскажи что умеешь", "какие у тебя команды"]
+        then:
+          - {kind: say, file: "panda_help.txt", sound: "idle1.wav"}
       # Не действие: классификатор всегда выбирает один из вариантов,
       # поэтому «ничего не делать» — это отдельная метка с пустой веткой.
       - id: no_command

@@ -8,7 +8,7 @@ choice-варианты собираются из name/examples, ответ ма
 Исполнение:
   command -> /robot/panda_command (PandaCommand) или /cmd_vel/voice для motion_commands;
   wait    -> пауза;
-  say     -> /audio/output/speak.
+  say     -> звук из data/sounds (как у рутин) + /audio/output/speak.
 
 Launch: ros2 launch rds_2p_commands panda_commands.launch.py
 """
@@ -17,21 +17,35 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
 
+import numpy as np
 import rclpy
 import yaml
 from ament_index_python.packages import get_package_share_directory
+from audio_common_msgs.msg import AudioStamped
 from geometry_msgs.msg import Twist
 from rclpy.action import ActionClient
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.qos import (
+    DurabilityPolicy,
+    HistoryPolicy,
+    QoSProfile,
+    ReliabilityPolicy,
+)
 from rds_2p_audio.msg import Transcription
 from rds_2p_audio.srv import Speak
 from rds_2p_commands.action import PandaCommand
+from rds_2p_commands.action_handlers.robot_routine_handler import (
+    PA_INT16,
+    _mono_float_from_wav,
+    _np_int16_to_ros_sequence,
+    _resample_mono,
+)
 from std_msgs.msg import String
 
 from llm_msgs_ros.srv import Ask
@@ -60,6 +74,15 @@ class PandaCommandsNode(Node):
         self.declare_parameter('panda_action', '/robot/panda_command')
         self.declare_parameter('speak_service', '/audio/output/speak')
         self.declare_parameter('say_enabled', True)
+        # Звук шага say — ровно как звуки рутин (RobotRoutineHandler):
+        # те же параметры, топик, рейт, чанки и QoS.
+        self.declare_parameter('audio_output_topic', '/audio/output')
+        self.declare_parameter('audio_output_rate', 44100)
+        self.declare_parameter('audio_playback_chunk_size', 2048)
+        self.declare_parameter('audio_wait_for_subscribers_sec', 2.0)
+        self.declare_parameter('audio_output_force_stereo', True)
+        self.declare_parameter('playback_volume_percent', 100.0)
+        self.declare_parameter('wav_peak_normalize', True)
         self.declare_parameter('publish_cmd_vel', True)
         self.declare_parameter('cmd_vel_topic', '/cmd_vel/voice')
         self.declare_parameter('dry_run', False)
@@ -83,6 +106,19 @@ class PandaCommandsNode(Node):
         self._panda_action = self._param_str('panda_action')
         self._speak_service = self._param_str('speak_service')
         self._say_enabled = self._param_bool('say_enabled')
+        self._audio_output_rate = int(
+            self.get_parameter('audio_output_rate')
+            .get_parameter_value().integer_value)
+        self._audio_playback_chunk_size = int(
+            self.get_parameter('audio_playback_chunk_size')
+            .get_parameter_value().integer_value)
+        self._audio_wait_subscribers = max(0.0, self._param_double(
+            'audio_wait_for_subscribers_sec'))
+        self._audio_force_stereo = self._param_bool(
+            'audio_output_force_stereo')
+        self._playback_volume = min(200.0, max(0.0, self._param_double(
+            'playback_volume_percent'))) / 100.0
+        self._wav_peak_normalize = self._param_bool('wav_peak_normalize')
         self._dry_run = self._param_bool('dry_run')
         self._cooldown_sec = max(0.0, self._param_double('post_action_cooldown_sec'))
         self._wake_required = self._param_bool('wake_word_required')
@@ -118,6 +154,16 @@ class PandaCommandsNode(Node):
         )
         decision_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self._decision_pub = self.create_publisher(String, '~/decision', decision_qos)
+        # Звук шага say публикуется тем же механизмом, что звуки рутин
+        # (RobotRoutineHandler): BEST_EFFORT AudioStamped → /audio/output.
+        audio_qos = QoSProfile(
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+            durability=DurabilityPolicy.VOLATILE,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=50,
+        )
+        self._audio_pub = self.create_publisher(
+            AudioStamped, self._param_str('audio_output_topic'), audio_qos)
         self.create_subscription(
             Transcription, self._input_topic, self._on_transcription, 10)
 
@@ -505,9 +551,145 @@ class PandaCommandsNode(Node):
         self._publish_stop()
         next_node()
 
+    def _load_say_text(self, node: dict[str, Any]) -> str:
+        """Текст для say: поле text либо файл (field file) как единый источник.
+
+        Файл берётся как абсолютный путь или относительно share/rds_2p_commands
+        (data/ → config/ → корень). Один и тот же файл читает и легаси
+        voice-control.service, так что инструкция не дублируется по коду.
+        """
+        text = str(node.get('text') or '').strip()
+        if text:
+            return text
+        file_name = str(node.get('file') or '').strip()
+        if not file_name:
+            return ''
+        path = Path(file_name)
+        if not path.is_absolute():
+            share = Path(get_package_share_directory('rds_2p_commands'))
+            for candidate in (
+                share / 'data' / file_name,
+                share / 'config' / file_name,
+                share / file_name,
+            ):
+                if candidate.is_file():
+                    path = candidate
+                    break
+        try:
+            content = path.read_text(encoding='utf-8').strip()
+        except Exception as exc:  # noqa: BLE001
+            self.get_logger().error(f'SAY file {file_name}: {exc}')
+            return ''
+        if content:
+            self.get_logger().info(f'SAY file {path}: {len(content)} симв.')
+        return content
+
+    def _resolve_sound_path(self, name: str) -> Path | None:
+        """Звук say: абсолютный путь или имя в share/data/sounds (как рутины)."""
+        path = Path(name)
+        if path.is_absolute():
+            return path if path.is_file() else None
+        try:
+            share = Path(get_package_share_directory('rds_2p_commands'))
+        except Exception:  # noqa: BLE001 — пакет может быть не в ament-индексе
+            return None
+        candidate = share / 'data' / 'sounds' / name
+        return candidate if candidate.is_file() else None
+
+    def _play_sound(self, wav_path: Path) -> None:
+        """WAV → AudioStamped в /audio/output.
+
+        Один в один как RobotRoutineHandler._play_wav_blocking: ресемпл под
+        audio_output_rate, нормализация пика, громкость, чанки stereo L=R.
+        """
+        try:
+            resolved = wav_path.resolve()
+        except OSError:
+            resolved = wav_path
+        if not wav_path.is_file():
+            self.get_logger().error(
+                f'SAY звук: WAV не найден по пути {wav_path} — пропущено')
+            return
+
+        pub = self._audio_pub
+        topic = self._param_str('audio_output_topic')
+        subs0 = pub.get_subscription_count()
+        self.get_logger().info(
+            f'Аудио: старт воспроизведения файл={resolved} топик={topic} '
+            f'подписчиков_сразу={subs0}')
+        if self._audio_wait_subscribers > 0.0:
+            deadline = time.monotonic() + self._audio_wait_subscribers
+            while time.monotonic() < deadline:
+                if pub.get_subscription_count() > 0:
+                    break
+                time.sleep(0.05)
+
+        try:
+            x, sr_in = _mono_float_from_wav(wav_path)
+        except Exception as exc:  # noqa: BLE001
+            self.get_logger().error(f'Не удалось прочитать WAV {resolved}: {exc}')
+            return
+
+        sr_out = self._audio_output_rate
+        x = _resample_mono(x, sr_in, sr_out)
+        if self._wav_peak_normalize:
+            peak = float(np.max(np.abs(x))) if x.size else 0.0
+            if peak > 1e-9:
+                x = x / peak
+        x = np.clip(x * self._playback_volume, -1.0, 1.0)
+        int16 = (x * 32767.0).astype(np.int16)
+
+        chunk_sz = max(1, self._audio_playback_chunk_size)
+        n = len(int16)
+        duration_sec = n / float(sr_out) if sr_out > 0 else 0.0
+        self.get_logger().info(
+            f'Аудио: frames={n} ({duration_sec:.3f}s), ресемпл {sr_in}→{sr_out} Hz, '
+            f'stereo_L=R={self._audio_force_stereo}, '
+            f'подписчиков={pub.get_subscription_count()}')
+
+        i = 0
+        dt = chunk_sz / float(sr_out) if sr_out > 0 else 0.01
+        clock = self.get_clock()
+        published = 0
+        while i < n:
+            chunk_m = int16[i:i + chunk_sz]
+            if chunk_m.size == 0:
+                break
+            if self._audio_force_stereo:
+                inter = np.empty(chunk_m.size * 2, dtype=np.int16)
+                inter[0::2] = chunk_m
+                inter[1::2] = chunk_m
+                pcm = inter
+                ch = 2
+                n_frm = chunk_m.size
+            else:
+                pcm = chunk_m
+                ch = 1
+                n_frm = pcm.size
+            msg = AudioStamped()
+            msg.header.stamp = clock.now().to_msg()
+            msg.header.frame_id = 'say'
+            msg.audio.info.format = PA_INT16
+            msg.audio.info.channels = ch
+            msg.audio.info.rate = sr_out
+            msg.audio.info.chunk = int(n_frm)
+            flat = np.asarray(pcm, dtype=np.int16).reshape(-1)
+            msg.audio.audio_data.int16_data = _np_int16_to_ros_sequence(flat)
+            pub.publish(msg)
+            published += 1
+            i += chunk_sz
+            if dt > 0:
+                end = time.monotonic() + dt
+                while time.monotonic() < end:
+                    time.sleep(0.001)
+        time.sleep(min(0.15, dt + 0.05))
+        self.get_logger().info(
+            f'Аудио: конец воспроизведения ({published} сообщений '
+            f'AudioStamped → {topic})')
+
     def _exec_say(self, node: dict[str, Any], generation: int,
                   next_node: Callable[[], None]) -> None:
-        text = str(node.get('text') or '').strip()
+        text = self._load_say_text(node)
         if not text:
             next_node()
             return
@@ -523,6 +705,19 @@ class PandaCommandsNode(Node):
             self.get_logger().warn(f'TTS недоступен, SAY пропущен: {text!r}')
             next_node()
             return
+
+        # Звук из node.sound (data/sounds) — как у команд-рутин (give_paw и
+        # др.): играет сразу и параллельно, пока Paroli синтезирует фразу.
+        sound_name = str(node.get('sound') or '').strip()
+        if sound_name:
+            wav_path = self._resolve_sound_path(sound_name)
+            if wav_path is None:
+                self.get_logger().warn(f'SAY звук «{sound_name}» не найден')
+            else:
+                threading.Thread(
+                    target=self._play_sound, args=(wav_path,),
+                    daemon=True,
+                    name='panda_commands_say_sound').start()
 
         request = Speak.Request()
         request.text = text
