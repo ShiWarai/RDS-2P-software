@@ -160,8 +160,9 @@ def generate_launch_description():
                         "На живой панде плеер локален — стрим бесшовен; на desktop-WAN могут "
                         "быть дыры -> там предпочтительнее false или буферize плеера"),
         DeclareLaunchArgument(
-            "tts_min_chunk_chars", default_value="4",
-            description="Минимум символов на Speak-кусок в потоковом режиме (только при stream_tts:=true)"),
+            "tts_min_chunk_chars", default_value="60",
+            description="Мягкая пунктуация (запятые) режет потоковый кусок только "
+                        "от этой длины; конец предложения — от 20 символов"),
         DeclareLaunchArgument(
             "announce_ready", default_value="true",
             description="Объявлять готовность после прогрева моделей (звук/фраза)"),

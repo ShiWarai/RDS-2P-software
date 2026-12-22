@@ -251,10 +251,11 @@ class PandaCommandsNode(Node):
 
         # Прерывание («стоп», «хватит») должно работать и без имени: это
         # аварийная команда, а не обычный сценарий.
+        # Временно отключено: прерывание работает некорректно.
         if self._busy:
-            if self._is_interrupt(raw):
-                self._interrupt(raw)
-                return
+            # if self._is_interrupt(raw):
+            #     self._interrupt(raw)
+            #     return
             self.get_logger().info('Пропуск: выполняется сценарий')
             return
 

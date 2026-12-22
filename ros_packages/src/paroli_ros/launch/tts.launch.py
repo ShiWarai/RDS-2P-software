@@ -74,6 +74,12 @@ def generate_launch_description():
             description='-1 = не задавать; иначе --noise-w',
         ),
         DeclareLaunchArgument(
+            'sentence_silence_sec',
+            default_value='0.45',
+            description='Пауза после каждого предложения (paroli-cli --sentence-silence); '
+                        '-1 = дефолт Piper (0.2 с)',
+        ),
+        DeclareLaunchArgument(
             'tts_volume',
             default_value='1.8',
             description='Усиление голоса: 1.0 без изменений, >1 громче (клип int16), <1 тише',
@@ -118,6 +124,8 @@ def generate_launch_description():
                     LaunchConfiguration('noise_scale'), value_type=float),
                 'noise_w': ParameterValue(
                     LaunchConfiguration('noise_w'), value_type=float),
+                'sentence_silence_sec': ParameterValue(
+                    LaunchConfiguration('sentence_silence_sec'), value_type=float),
                 'tts_volume': ParameterValue(
                     LaunchConfiguration('tts_volume'), value_type=float),
                 'voice_pitch': ParameterValue(

@@ -114,10 +114,12 @@ def _tts_clean(text: str) -> str:
 class TtsChunker:
     """Сырые токены ответа → куски для TTS по знакам препинания.
 
-    Два порога: мягкая пунктуация (запятая, точка с запятой, двоеточие,
-    перенос) режет при min_chars (по умолчанию 1) — робот начинает говорить
-    с первой фразы; жёсткая (точка, !, ?, …) — при min_sentence_chars
-    (по умолчанию 20), чтобы не рвать сокращения типа «к.т.н.», «им.».
+    Кусок = целое предложение: жёсткая пунктуация (точка, !, ?, …) режет при
+    min_sentence_chars (20), чтобы не рвать сокращения типа «к.т.н.», «им.».
+    Мягкая (запятая, точка с запятой, двоеточие, перенос) — только для
+    длинных предложений без конца: не раньше min_chars (60), иначе речь
+    дробится на осколки «Да,» / «я Панда,» и Paroli не соблюдает паузы.
+    Из подходящих кандидатов берётся самый ранний.
     nospeak-теги не рвутся: резать можно только там, где все теги закрыты;
     сам тег фильтруется speakable() уже на куске. flush() отдаёт остаток.
     """
@@ -126,7 +128,7 @@ class TtsChunker:
     _SOFT_PUNCT_RE = re.compile(r"[;:,\n]")
     _HARD_PUNCT_RE = re.compile(r"[.!?…]")
 
-    def __init__(self, min_chars: int = 4,
+    def __init__(self, min_chars: int = 60,
                  min_sentence_chars: int = 20) -> None:
         self.min_chars = max(1, int(min_chars))
         self.min_sentence_chars = max(1, int(min_sentence_chars))
@@ -175,9 +177,12 @@ class TtsChunker:
             if final:
                 cut = safe
             else:
+                # Самый ранний из подходящих кандидатов: конец предложения
+                # (от min_sentence_chars) или мягкая пунктуация (от min_chars).
+                best = -1
                 for rx, thresh in (
-                        (self._SOFT_PUNCT_RE, self.min_chars),
-                        (self._HARD_PUNCT_RE, self.min_sentence_chars)):
+                        (self._HARD_PUNCT_RE, self.min_sentence_chars),
+                        (self._SOFT_PUNCT_RE, self.min_chars)):
                     for m in rx.finditer(region):
                         # Порог считаем по содержательному тексту куска,
                         # без лидирующего пробела после предыдущей резки.
@@ -188,10 +193,10 @@ class TtsChunker:
                         if (m.group(0) == '.'
                                 and self._is_abbrev_dot(region, m)):
                             continue
-                        cut = m.end()
+                        if best < 0 or m.end() < best:
+                            best = m.end()
                         break
-                    if cut > 0:
-                        break
+                cut = best
             if cut <= 0:
                 break
             raw = self.buf[:cut]
@@ -217,10 +222,10 @@ class MireaRagNode(Node):
         self.declare_parameter("min_query_chars", 2)
         self.declare_parameter("service_call_timeout", 5.0)
         self.declare_parameter("stream_tts", True)
-        # Мягкая пунктуация (запятые) режется с этой длины; жёсткая (.!?) — не
-        # короче 20 (сокращения «к.т.н.», «им.» не рвём). 4 вместо 1: осколки
-        # вида «Да,» / «78,» склеиваются со следующим фрагментом — речь не дробится.
-        self.declare_parameter("tts_min_chunk_chars", 4)
+        # Мягкая пунктуация (запятые) режется только на длинных фразах (от 60
+        # символов), жёсткая (.!?) — от 20 (сокращения не рвём). Кусок = целое
+        # предложение: Paroli получает текст с пунктуацией и сам держит паузы.
+        self.declare_parameter("tts_min_chunk_chars", 60)
         # Пауза после публикации последнего куска: столько играет хвост в
         # буфере плеера (publish_lead + latency). Держим _busy, чтобы следующий
         # вопрос не наложил «Хм...» на последние слова ответа.

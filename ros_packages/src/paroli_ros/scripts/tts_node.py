@@ -296,6 +296,9 @@ class TtsNode(Node):
         self.declare_parameter("length_scale", -1.0)
         self.declare_parameter("noise_scale", -1.0)
         self.declare_parameter("noise_w", -1.0)
+        # Пауза после каждого предложения (paroli-cli --sentence-silence,
+        # дефолт Piper 0.2 с — не слышна). <0 — не передавать флаг.
+        self.declare_parameter("sentence_silence_sec", 0.45)
         self.declare_parameter("output_topic", "/audio/output")
         self.declare_parameter("frame_id", "tts.paroli")
         self.declare_parameter("output_sample_rate", 44100)
@@ -394,6 +397,7 @@ class TtsNode(Node):
             float(self.get_parameter("length_scale").get_parameter_value().double_value),
             float(self.get_parameter("noise_scale").get_parameter_value().double_value),
             float(self.get_parameter("noise_w").get_parameter_value().double_value),
+            float(self.get_parameter("sentence_silence_sec").get_parameter_value().double_value),
             bool(self.get_parameter("use_stdbuf").value),
         )
 
@@ -435,6 +439,9 @@ class TtsNode(Node):
         nw = float(self.get_parameter("noise_w").get_parameter_value().double_value)
         if nw >= 0.0:
             argv.extend(["--noise-w", f"{nw:.6g}"])
+        ss = float(self.get_parameter("sentence_silence_sec").get_parameter_value().double_value)
+        if ss >= 0.0:
+            argv.extend(["--sentence-silence", f"{ss:.6g}"])
 
         use_stdbuf = self.get_parameter("use_stdbuf").value
         if use_stdbuf and shutil.which("stdbuf"):
