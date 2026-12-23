@@ -78,6 +78,12 @@ install(PROGRAMS
   RENAME panda_commands
 )
 
+install(PROGRAMS
+  rds_2p_commands/stop_arbiter.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME stop_arbiter
+)
+
 # Install launch files
 install(DIRECTORY
   launch/

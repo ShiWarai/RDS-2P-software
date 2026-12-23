@@ -32,7 +32,7 @@ then:
           - {kind: command, command: dismiss, label: "встать"}
       - id: dismiss
         name: Отставить
-        examples: ["отставить", "свободен"]
+        examples: ["отставить", "свободен", "прекрати", "замолчи"]
         then:
           - {kind: command, command: dismiss, label: "отставить"}
       - id: lie_down

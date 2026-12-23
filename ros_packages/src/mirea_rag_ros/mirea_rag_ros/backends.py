@@ -428,38 +428,50 @@ class LocalBackend:
                    "error": "RKLLM goal отклонён (нода занята?)"}
             return
 
+        # finished=False на выходе из генератора (StopIteration не дошёл до
+        # done) = потребитель прерван (GeneratorExit/таймаут) — отменяем goal,
+        # rkllm_node поддерживает cancel (rkllm_abort) и освободит busy_ раньше.
+        finished = False
         result_future = goal_handle.get_result_async()
         result_future.add_done_callback(lambda _f: tokens.put(None))
-        started = time.monotonic()
-        first_token_at = None
-        emitted = ""
-        n_items = 0
-        while True:
-            try:
-                item = tokens.get(timeout=1.0)
-            except queue.Empty:
-                if result_future.done():
-                    break
-                if time.monotonic() - started > self._llm_timeout:
-                    yield {"type": "error",
-                           "error": f"RKLLM: нет ответа за {self._llm_timeout:.0f} с"}
-                    return
-                continue
-            if item is None:
-                break
-            if first_token_at is None:
-                first_token_at = time.monotonic()
-            delta = item[len(emitted):] if item.startswith(emitted) else item
-            emitted = item
-            n_items += 1
-            if delta:
-                yield {"type": "token", "content": delta}
-
         try:
-            result = result_future.result().result
-        except Exception as e:  # noqa: BLE001
-            yield {"type": "error", "error": f"RKLLM result: {e}"}
-            return
+            started = time.monotonic()
+            first_token_at = None
+            emitted = ""
+            n_items = 0
+            while True:
+                try:
+                    item = tokens.get(timeout=1.0)
+                except queue.Empty:
+                    if result_future.done():
+                        break
+                    if time.monotonic() - started > self._llm_timeout:
+                        yield {"type": "error",
+                               "error": f"RKLLM: нет ответа за {self._llm_timeout:.0f} с"}
+                        return
+                    continue
+                if item is None:
+                    break
+                if first_token_at is None:
+                    first_token_at = time.monotonic()
+                delta = item[len(emitted):] if item.startswith(emitted) else item
+                emitted = item
+                n_items += 1
+                if delta:
+                    yield {"type": "token", "content": delta}
+            finished = True
+
+            try:
+                result = result_future.result().result
+            except Exception as e:  # noqa: BLE001
+                yield {"type": "error", "error": f"RKLLM result: {e}"}
+                return
+        finally:
+            if not finished:
+                try:
+                    goal_handle.cancel_goal_async()
+                except Exception:  # noqa: BLE001
+                    pass
         total = time.monotonic() - started
         if not getattr(result, "success", False):
             yield {"type": "error",

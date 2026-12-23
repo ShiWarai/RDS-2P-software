@@ -6,12 +6,15 @@
 
 import csv
 import os
+import threading
 import time
 import json
 import re
 from pathlib import Path
 import numpy as np
 import rclpy
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.action import ActionServer
 from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy, HistoryPolicy
@@ -19,6 +22,7 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 from ament_index_python.packages import get_package_share_directory
 
+from rds_2p_audio.msg import Stop
 from rds_2p_dance.action import PlayDance
 
 # Имена суставов в порядке их появления в CSV
@@ -94,6 +98,12 @@ class DanceActionServer(Node):
             self.execute_callback
         )
         
+        # Единая шина прерываний: /stop с level >= ALL глушит танец.
+        self._stop_event = threading.Event()
+        self.create_subscription(
+            Stop, '/stop', self._on_stop, 5,
+            callback_group=ReentrantCallbackGroup())
+        
         self.get_logger().info(
             f'Dance Action Server запущен. Папка анимаций: {self.animations_dir}'
         )
@@ -101,6 +111,11 @@ class DanceActionServer(Node):
         # Публикуем начальный список танцев
         if self.get_parameter('scan_animations_on_start').get_parameter_value().bool_value:
             self._publish_dance_list()
+    
+    def _on_stop(self, msg):
+        if msg.level >= Stop.LEVEL_ALL:
+            self._stop_event.set()
+            self.get_logger().warn(f'/stop level={msg.level}: прерываю танец')
     
     def load_animation_csv(self, filename: str):
         """Загрузить анимацию из CSV файла."""
@@ -169,6 +184,7 @@ class DanceActionServer(Node):
     
     def execute_callback(self, goal_handle):
         """Callback для выполнения Action goal."""
+        self._stop_event.clear()
         dance_number = goal_handle.request.dance_number
         
         # Получаем параметры из goal или используем значения по умолчанию из параметров узла
@@ -214,7 +230,7 @@ class DanceActionServer(Node):
         # Проигрывание анимации
         for pose_index in range(len(poses)):
             # Проверка на отмену
-            if goal_handle.is_cancel_requested:
+            if goal_handle.is_cancel_requested or self._stop_event.is_set():
                 self.get_logger().info('Воспроизведение отменено')
                 goal_handle.canceled()
                 result = PlayDance.Result()
@@ -245,7 +261,7 @@ class DanceActionServer(Node):
             # Публикуем позу с нужной частотой
             for pub_index in range(num_publications):
                 # Проверка на отмену
-                if goal_handle.is_cancel_requested:
+                if goal_handle.is_cancel_requested or self._stop_event.is_set():
                     self.get_logger().info('Воспроизведение отменено')
                     goal_handle.canceled()
                     result = PlayDance.Result()
@@ -264,7 +280,6 @@ class DanceActionServer(Node):
                 
                 # Публикуем команды
                 self._publish_joint_command(angles_to_publish, joint_names)
-                rclpy.spin_once(self, timeout_sec=0.0)  # Обработка ROS2 событий без блокировки
                 
                 # Вычисляем время следующей публикации
                 next_pub_time = pose_start_time + (pub_index + 1) * publish_period
@@ -392,7 +407,11 @@ def main(args=None):
     
     try:
         dance_action_server = DanceActionServer()
-        rclpy.spin(dance_action_server)
+        # MultiThreaded: /stop и cancel должны приходить, пока execute_callback
+        # крутит блокирующий цикл поз.
+        executor = MultiThreadedExecutor()
+        executor.add_node(dance_action_server)
+        executor.spin()
     except KeyboardInterrupt:
         pass
     except Exception as e:

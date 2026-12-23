@@ -37,7 +37,7 @@ from rclpy.qos import (
     QoSProfile,
     ReliabilityPolicy,
 )
-from rds_2p_audio.msg import Transcription
+from rds_2p_audio.msg import Stop, Transcription
 from rds_2p_audio.srv import Speak
 from rds_2p_commands.action import PandaCommand
 from rds_2p_commands.action_handlers.robot_routine_handler import (
@@ -87,7 +87,6 @@ class PandaCommandsNode(Node):
         self.declare_parameter('cmd_vel_topic', '/cmd_vel/voice')
         self.declare_parameter('dry_run', False)
         self.declare_parameter('post_action_cooldown_sec', 0.3)
-        self.declare_parameter('interrupt_keywords', 'стоп,хватит')
         self.declare_parameter('wake_word_required', True)
         self.declare_parameter('osm_timeout_sec', 15.0)
         # STT может съесть «панда» целиком. Тогда не отбрасываем фразу сразу,
@@ -128,11 +127,6 @@ class PandaCommandsNode(Node):
             self._wake_re = re.compile(self._param_str('wake_word_regex'))
         except re.error:
             self._wake_re = re.compile(r'(?i)\b(?:панд|банд)\w*')
-        self._interrupt_keywords = [
-            item.strip().lower()
-            for item in self._param_str('interrupt_keywords').split(',')
-            if item.strip()
-        ]
 
         self._scenario = self._load_scenario()
         self._motion_commands = dict(DEFAULT_MOTION_COMMANDS)
@@ -166,6 +160,9 @@ class PandaCommandsNode(Node):
             AudioStamped, self._param_str('audio_output_topic'), audio_qos)
         self.create_subscription(
             Transcription, self._input_topic, self._on_transcription, 10)
+        # Голосовое прерывание решается центрально: stop_arbiter пишет /stop,
+        # здесь только исполнение (уровень >= TASKS).
+        self.create_subscription(Stop, '/stop', self._on_stop, 5)
 
         self._busy = False
         self._generation = 0
@@ -243,19 +240,20 @@ class PandaCommandsNode(Node):
             r"\1 ", text)
         return found, self._normalize_command_text(text)
 
+    def _on_stop(self, msg: Stop) -> None:
+        if msg.level < Stop.LEVEL_TASKS:
+            return
+        if not (self._busy or self._pending_text):
+            return
+        self._interrupt(f'/stop level={msg.level}')
+
     def _on_transcription(self, msg: Transcription) -> None:
         raw = re.sub(r"\s+", " ", (msg.text or "")).strip()
         if not raw:
             return
         self.get_logger().info(f"Получена транскрипция: «{raw}»")
 
-        # Прерывание («стоп», «хватит») должно работать и без имени: это
-        # аварийная команда, а не обычный сценарий.
-        # Временно отключено: прерывание работает некорректно.
         if self._busy:
-            # if self._is_interrupt(raw):
-            #     self._interrupt(raw)
-            #     return
             self.get_logger().info('Пропуск: выполняется сценарий')
             return
 
@@ -323,24 +321,6 @@ class PandaCommandsNode(Node):
         self._busy = False
         self._cooldown_until = time.monotonic() + self._cooldown_sec
         self.get_logger().info('Сценарий завершён')
-
-    def _is_interrupt(self, text: str) -> bool:
-        lowered = text.lower().strip()
-        if not lowered:
-            return False
-        tokens = re.findall(r'\w+', lowered, flags=re.UNICODE)
-        for keyword in self._interrupt_keywords:
-            if ' ' in keyword:
-                if keyword in lowered:
-                    return True
-                continue
-            for index, token in enumerate(tokens):
-                if token != keyword:
-                    continue
-                if keyword == 'хватит' and index > 0 and tokens[index - 1] == 'не':
-                    continue
-                return True
-        return False
 
     def _interrupt(self, text: str) -> None:
         self._generation += 1

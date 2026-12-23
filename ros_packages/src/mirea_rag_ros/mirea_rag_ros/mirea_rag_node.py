@@ -19,7 +19,9 @@ stream_tts:=false возвращает прежний режим «весь от
 Глушение собственного эха: эхо робота вычитается по источнику (audio_aec по
 эталону /audio/played), поэтому микрофон остаётся живым. Здесь ``_busy``
 держит лишь «думает/говорит» и отбрасывает транскрипции, пришедшие до конца
-ответа; ``speak_echo_seconds`` по умолчанию 0.
+ответа. Прерывание единое: /stop (rds_2p_audio/Stop) с level >= SPEECH —
+останавливает генерацию (cancel goal RKLLM); озвучку и хвост в плеере глушат
+сами paroli_ros и audio_player (они тоже слушают /stop).
 """
 import os
 import re
@@ -38,8 +40,12 @@ import rclpy
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from rds_2p_audio.msg import Transcription
+from rds_2p_audio.msg import Stop, Transcription
 from rds_2p_audio.srv import Speak
+
+
+class _Interrupted(Exception):
+    """Ответ/озвучка прерваны через /stop."""
 
 
 def _package_dir() -> Path:
@@ -217,7 +223,6 @@ class MireaRagNode(Node):
 
         self.declare_parameter("transcription_topic", "/audio/input/transcription")
         self.declare_parameter("speak_service", "/audio/output/speak")
-        self.declare_parameter("speak_echo_seconds", 0.0)
         self.declare_parameter("tts_volume", 3.0)
         self.declare_parameter("min_query_chars", 2)
         self.declare_parameter("service_call_timeout", 5.0)
@@ -291,8 +296,6 @@ class MireaRagNode(Node):
                        .get_parameter_value().string_value)
         self._service = (self.get_parameter("speak_service")
                          .get_parameter_value().string_value)
-        self._echo_sec = (self.get_parameter("speak_echo_seconds")
-                          .get_parameter_value().double_value)
         self._volume = (self.get_parameter("tts_volume")
                         .get_parameter_value().double_value)
         self._min_chars = (self.get_parameter("min_query_chars")
@@ -412,20 +415,23 @@ class MireaRagNode(Node):
         # history живёт в памяти ноды и уходит в RAG целиком (без окна по ходам).
         self.history: list[dict] = []
         self._busy = False
-        self._speech_end: float | None = None
+        self._stop_event = threading.Event()
 
         # Reentrant: обработка одного вопроса (сеть, десятки секунд) не блокирует
-        # приём транскрипции — она просто отбрасывается флагами _busy/окно-эхо.
+        # приём транскрипции — она просто отбрасывается флагом _busy.
+        # Прерывание отвечает единый /stop (уровень >= SPEECH).
         self._group = ReentrantCallbackGroup()
         self._speak_client = self.create_client(
             Speak, self._service, callback_group=self._group)
         self.create_subscription(
             Transcription, self._topic, self._on_transcription, 10,
             callback_group=self._group)
+        self.create_subscription(
+            Stop, "/stop", self._on_stop, 5, callback_group=self._group)
 
         self.get_logger().info(
             f"мост запущен: {self._topic} → RAG → {self._service} "
-            f"(окно эха после фразы {self._echo_sec:.1f} с, "
+            f"(прерывание: /stop>={Stop.LEVEL_SPEECH}, "
             f"volume {self._volume}, root={_PACKAGE_DIR})")
         self.get_logger().info(
             f"RAG_API={_rc.BASE} · OSM={_rc.OSM_MODEL} enabled={_rc.OSM_ENABLED} "
@@ -692,18 +698,19 @@ class MireaRagNode(Node):
             return
         self._handle_text(text)
 
+    def _on_stop(self, msg: Stop) -> None:
+        if msg.level < Stop.LEVEL_SPEECH:
+            return
+        if not self._busy:
+            return
+        # Паролі и плеер глушатся сами по /stop; здесь — остановить свой цикл.
+        self._stop_event.set()
+        self.get_logger().warn(f"/stop level={msg.level}: прерываю генерацию/озвучку")
+
     def _handle_text(self, text: str) -> None:
-        now = time.monotonic()
         if self._busy:
             self.get_logger().info(
                 f"пропуск: робот говорит/думает, себя не слушаем — «{text}»")
-            return
-        if (self._speech_end is not None
-                and (now - self._speech_end) < self._echo_sec):
-            self.get_logger().info(
-                f"пропуск: хвост собственной озвучки (окно "
-                f"{self._echo_sec:.1f} с, осталось "
-                f"{self._echo_sec - (now - self._speech_end):.1f} с) — «{text}»")
             return
         if len(text) < self._min_chars:
             self.get_logger().debug(f"слишком коротко, отброшено: «{text}»")
@@ -823,7 +830,19 @@ class MireaRagNode(Node):
             self.get_logger().warn(f"filler: {e}")
 
     # --- генерация ответа и произнесение -----------------------------------
+    def _cleanup_interrupt(self, question: str) -> None:
+        # Прерванный ход не попадает в историю; KV-кэш сервера содержит
+        # обрезанный assistant-ход — сбрасываем его, иначе следующий префилл
+        # разъедется.
+        try:
+            self._backend.reset_history()
+        except Exception as e:  # noqa: BLE001
+            self.get_logger().warn(f"сброс KV после прерывания: {e}")
+        self._busy = False
+        self.get_logger().info(f"прервано по /stop: «{question}»")
+
     def _process(self, question: str) -> None:
+        self._stop_event.clear()
         self.get_logger().info(f"вопрос: «{question}»")
         chunker = TtsChunker(self._min_chunk) if self._stream_tts else None
         spoken_any = False
@@ -846,9 +865,13 @@ class MireaRagNode(Node):
             # набранный до знака препинания, сразу уходит в TTS. Пока сервис
             # озвучивает его, следующие токены копятся в очереди emit().
             nonlocal spoken_any
+            if self._stop_event.is_set():
+                raise _Interrupted()
             if chunker is None or not piece:
                 return
             for chunk in chunker.feed(piece):
+                if self._stop_event.is_set():
+                    raise _Interrupted()
                 if not spoken_any and not filler_done.is_set():
                     filler_done.wait(timeout=3.0)
                 self._speak_chunk(chunk)
@@ -860,11 +883,16 @@ class MireaRagNode(Node):
                 backend=self._backend, force_rag=self._force_rag,
                 on_llm_start=start_filler,
                 skip_osm_gate=not self._osm_gate_enabled)
-        except Exception as e:  # noqa: BLE001
-            if spoken_any:
-                self._speech_end = time.monotonic()
+        except _Interrupted:
+            self._cleanup_interrupt(question)
+            return
+        except Exception as e:  # noqa: BLE001 — узел должен пережить любую ошибку
             self._busy = False
             self.get_logger().error(f"RAG не ответил на «{question}»: {e}")
+            return
+
+        if self._stop_event.is_set():
+            self._cleanup_interrupt(question)
             return
 
         if chunker is not None:
@@ -872,6 +900,9 @@ class MireaRagNode(Node):
             # аккумулятор, что и фидбеки), поэтому здесь остаётся только
             # добить буфер чанкера.
             for chunk in chunker.flush():
+                if self._stop_event.is_set():
+                    self._cleanup_interrupt(question)
+                    return
                 if not spoken_any and not filler_done.is_set():
                     filler_done.wait(timeout=3.0)
                 self._speak_chunk(chunk)
@@ -887,6 +918,9 @@ class MireaRagNode(Node):
 
         if chunker is None:
             # Прежний режим: весь ответ одним асинхронным вызовом.
+            if self._stop_event.is_set():
+                self._cleanup_interrupt(question)
+                return
             if not filler_done.is_set():
                 filler_done.wait(timeout=3.0)
             spoken = _tts_clean(speakable(answer or ""))
@@ -904,12 +938,9 @@ class MireaRagNode(Node):
         if spoken_any and self._speak_tail_guard > 0:
             time.sleep(self._speak_tail_guard)
 
-        # Всё произнесено синхронно: стартует окно глушения эха.
-        self._speech_end = time.monotonic()
         self._busy = False
         if spoken_any:
-            self.get_logger().info(
-                f"произнесено (вопрос «{question}») — окно эха {self._echo_sec:.1f} с")
+            self.get_logger().info(f"произнесено (вопрос «{question}»)")
         else:
             self.get_logger().warning(f"пустой ответ на «{question}» — не произносим")
 
@@ -962,9 +993,7 @@ class MireaRagNode(Node):
             lambda fut, q=question, t=text: self._on_spoken(fut, q, t))
 
     def _on_spoken(self, future, question: str, text: str) -> None:
-        # Произнесение закончилось (TTS-сервис ответил): стартует окно глушения
-        # эха, и только теперь узел снова слушает микрофон.
-        self._speech_end = time.monotonic()
+        # Произнесение закончилось (TTS-сервис ответил) — узел снова слушает.
         self._busy = False
         try:
             res = future.result()
@@ -974,8 +1003,7 @@ class MireaRagNode(Node):
         if res is not None and not res.success:
             self.get_logger().warn(f"Paroli speak: {res.message}")
         else:
-            self.get_logger().info(
-                f"произнесено (вопрос «{question}») — окно эха {self._echo_sec:.1f} с")
+            self.get_logger().info(f"произнесено (вопрос «{question}»)")
 
 
 def main(args=None) -> None:

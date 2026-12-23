@@ -111,7 +111,9 @@ ros2 topic echo /panda_commands/decision --qos-durability transient_local --once
 
 `dry_run:=true` не отключает классификацию: запрос в system_one_rknn выполняется, решение публикуется в `/panda_commands/decision`, но `command`/`wait`/`say` не исполняются.
 
-Ключевые аргументы: `config_file`, `input_topic`, `system_one_service`, `model`, `min_confidence`, `dry_run`, `include_system_one`, `include_action_server`, `say_enabled`, `publish_cmd_vel`, `interrupt_keywords`.
+Ключевые аргументы: `config_file`, `input_topic`, `system_one_service`, `model`, `min_confidence`, `dry_run`, `include_system_one`, `include_action_server`, `say_enabled`, `publish_cmd_vel`.
+
+Прерывание унифицировано: `stop_arbiter` слушает транскрипции и публикует `/stop` (`rds_2p_audio/msg/Stop`, УРОВЕНЬ `uint8`: `LEVEL_SPEECH=1` → `LEVEL_TASKS=2` → `LEVEL_ALL=3`, накопительно). Актёры глушатся, если `level >=` их порога: mirea_rag/плеер/paroli — SPEECH, `panda_commands` — TASKS, танцы — ALL. Ключевые фразы и уровни — параметры `stop_arbiter` (`keywords_speech`, `keywords_tasks`, `keywords_all`, `fuzzy_ratio`, `debounce_sec`).
 
 ---
 

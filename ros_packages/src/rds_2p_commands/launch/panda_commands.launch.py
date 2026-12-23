@@ -6,7 +6,8 @@ panda_commands исполняет then-цепочку (PandaCommand / cmd_vel / 
 Запускает:
 - system_one_ros/system_one.launch.py — нативный Kev-0.8B на NPU (/system_one/ask);
 - unified_action_server — исполнитель PandaCommand;
-- panda_commands — классификация и сценарий.
+- panda_commands — классификация и сценарий;
+- stop_arbiter — голосовые стоп-фразы → /stop (единые УРОВНИ прерывания).
 
 Командный парсер (command_parser) не нужен: routine_id отправляются напрямую.
 """
@@ -91,9 +92,6 @@ def generate_launch_description():
             'post_action_cooldown_sec', default_value='0.3',
             description='Небольшой запас после сценария; самоэхо глушит VAD по /audio/output/speaking'),
         DeclareLaunchArgument(
-            'interrupt_keywords', default_value='стоп,хватит',
-            description='Фразы прерывания текущего сценария через запятую'),
-        DeclareLaunchArgument(
             'log_level', default_value='info',
             description='Уровень логирования: debug, info, warn, error, fatal'),
         DeclareLaunchArgument(
@@ -158,8 +156,16 @@ def generate_launch_description():
                 LaunchConfiguration('dry_run'), value_type=bool),
             'post_action_cooldown_sec': ParameterValue(
                 LaunchConfiguration('post_action_cooldown_sec'), value_type=float),
-            'interrupt_keywords': LaunchConfiguration('interrupt_keywords'),
         }],
+        arguments=['--ros-args', '--log-level', LaunchConfiguration('log_level')],
+        emulate_tty=True,
+    )
+
+    stop_arbiter_node = Node(
+        package='rds_2p_commands',
+        executable='stop_arbiter',
+        name='stop_arbiter',
+        output='screen',
         arguments=['--ros-args', '--log-level', LaunchConfiguration('log_level')],
         emulate_tty=True,
     )
@@ -169,4 +175,5 @@ def generate_launch_description():
         system_one_launch,
         action_server_launch,
         panda_commands_node,
+        stop_arbiter_node,
     ])

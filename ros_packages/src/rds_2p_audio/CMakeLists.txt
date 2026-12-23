@@ -14,6 +14,7 @@ find_library(ALSA_LIB asound REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/Transcription.msg"
   "msg/GrammarConfig.msg"
+  "msg/Stop.msg"
   "action/STT.action"
   "srv/Speak.srv"
 )
@@ -31,6 +32,8 @@ target_link_libraries(audio_player_node
   audio_common_dsp::audio_common_dsp
   ${ALSA_LIB}
 )
+rosidl_get_typesupport_target(cpp_typesupport_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
+target_link_libraries(audio_player_node "${cpp_typesupport_target}")
 install(TARGETS
   audio_player_node
   DESTINATION lib/${PROJECT_NAME}

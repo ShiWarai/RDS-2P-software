@@ -31,7 +31,7 @@ paroli-cli из apt (`robot.Dockerfile`): `libfmt8`; `libespeak-ng1` —
 
 **Параметр ноды `tts_volume`** — громкость по умолчанию, если в запросе `volume <= 0`; задать: `ros2 run paroli_ros tts_node.py --ros-args -p tts_volume:=1.5`.
 
-**Сервис `/audio/output/stop_speech`** → **`std_srvs/Trigger`**: аварийно глушит **`paroli-cli`** (обрывает синтез и выдачу в `audio_player`). Вызывается парсером команд при фразах из **`panda_dialog_interrupt`** (`rds_2p_commands`).
+**Сервис `/audio/output/stop_speech`** → **`std_srvs/Trigger`**: аварийно глушит **`paroli-cli`** (обрывает синтез и выдачу в `audio_player`). Узел также **сам слушает `/stop`** (`rds_2p_audio/msg/Stop`, `level >= LEVEL_SPEECH`) — единая шина прерываний, инициатор не нужен.
 
 **Зависимости runtime:** `python3-numpy`, `python3-scipy` (ресемплинг WAV от `paroli-cli` под `output_sample_rate`) — см. **`package.xml`**.
 

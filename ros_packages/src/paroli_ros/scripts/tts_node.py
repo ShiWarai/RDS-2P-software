@@ -25,8 +25,11 @@ import numpy as np
 import rclpy
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from audio_common_msgs.msg import AudioStamped
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+from rds_2p_audio.msg import Stop
 from rds_2p_audio.srv import Speak
 from scipy import signal
 from std_srvs.srv import Trigger
@@ -345,14 +348,23 @@ class TtsNode(Node):
             Speak,
             self.get_parameter("speak_service").value,
             self._on_speak)
+        # Stop-механизмы в Reentrant-группе: глушить текущий Speak нужно WHILE
+        # он держит исполнительный поток (иначе /stop стоит в очереди за
+        # озвучкой, которую должен убить).
+        self._reentrant = ReentrantCallbackGroup()
         self._srv_stop = self.create_service(
             Trigger,
             self.get_parameter("stop_speech_service").value,
-            self._on_stop_speech)
+            self._on_stop_speech,
+            callback_group=self._reentrant)
+        self.create_subscription(
+            Stop, "/stop", self._on_bus_stop, 5,
+            callback_group=self._reentrant)
 
         self._lock = threading.Lock()
         self._proc: Optional[subprocess.Popen] = None
         self._paroli_key: Optional[tuple] = None
+        self._stop_seq = 0
 
         self.get_logger().info(
             f"paroli_ros: paroli-cli; конфиг: {self.get_parameter('model_config_path').value}"
@@ -524,7 +536,10 @@ class TtsNode(Node):
             self._stop_paroli()
             raise RuntimeError(f"paroli-cli: {exc}; stderr: {err[:500]!r}") from exc
 
-    def _synth_pcm_mono(self, text: str) -> Tuple[np.ndarray, int]:
+    def _stopped(self, seq: Optional[int]) -> bool:
+        return seq is not None and self._stop_seq != seq
+
+    def _synth_pcm_mono(self, text: str, seq: Optional[int] = None) -> Tuple[np.ndarray, int]:
         """Синтез: при split — отдельная JSON-строка на предложение (тот же paroli-процесс)."""
         if not (text and text.strip()):
             raise ValueError("пустой text")
@@ -547,6 +562,8 @@ class TtsNode(Node):
         parts: List[np.ndarray] = []
         sr0: Optional[int] = None
         for i, ch in enumerate(chunks):
+            if self._stopped(seq):
+                raise RuntimeError("stopped")
             pcm, sr = self._synth_pcm_mono_one_line(ch)
             if sr0 is None:
                 sr0 = sr
@@ -566,7 +583,8 @@ class TtsNode(Node):
         )
         return merged, sr0
 
-    def _publish_segments(self, mono_i16: np.ndarray, sr_out: int) -> None:
+    def _publish_segments(self, mono_i16: np.ndarray, sr_out: int,
+                          seq: Optional[int] = None) -> None:
         chunk = max(64, int(self.get_parameter("chunk_frames").value))
         force_stereo = bool(self.get_parameter("force_stereo").value)
         frame_id = (self.get_parameter("frame_id").value or "tts.paroli").strip()
@@ -577,6 +595,8 @@ class TtsNode(Node):
         lead = max(0.0, float(self.get_parameter("publish_lead_sec").value))
         t_next = time.monotonic() - lead  # первые `lead` секунд уходят сразу (preread)
         while i < n:
+            if self._stopped(seq):
+                return
             piece = mono_i16[i : i + chunk]
             if piece.size == 0:
                 break
@@ -609,10 +629,13 @@ class TtsNode(Node):
             return float(self.get_parameter("tts_volume").get_parameter_value().double_value)
         return float(service_volume)
 
-    def _speak(self, text: str, service_volume: Optional[float] = None) -> Tuple[bool, str]:
+    def _speak(self, text: str, service_volume: Optional[float] = None,
+               seq: Optional[int] = None) -> Tuple[bool, str]:
         sr_target = int(self.get_parameter("output_sample_rate").value)
         try:
-            pcm, sr_nat = self._synth_pcm_mono(text)
+            pcm, sr_nat = self._synth_pcm_mono(text, seq)
+            if self._stopped(seq):
+                return False, "stopped"
             pcm_out = _resample_mono_int16(pcm, sr_nat, sr_target)
             pcm_out = _apply_voice_morph(
                 pcm_out,
@@ -623,14 +646,24 @@ class TtsNode(Node):
             )
             vol = self._effective_tts_gain(service_volume)
             pcm_out = _apply_tts_volume_gain(pcm_out, vol)
-            self._publish_segments(pcm_out, sr_target)
+            self._publish_segments(pcm_out, sr_target, seq)
+            if self._stopped(seq):
+                return False, "stopped"
             return True, "ok"
         except Exception as exc:  # noqa: BLE001
             return False, str(exc)
 
+    def _on_bus_stop(self, msg: Stop) -> None:
+        # Единая шина: /stop с level >= SPEECH глушит синтез без клиента-инициатора.
+        if msg.level >= Stop.LEVEL_SPEECH:
+            self._on_stop_speech(Trigger.Request(), Trigger.Response())
+
     def _on_stop_speech(self, _request: Trigger.Request, response: Trigger.Response) -> Trigger.Response:
         """Прервать paroli-cli (и тем самым оборвать текущий синтез/выдачу в audio_player)."""
         self.get_logger().info("stop_speech: прерывание")
+        # Счётчик: активный _speak бросает выдачу остатка (kill процесса его не
+        # останавливает — PCM уже в памяти и льётся в плеер в реальном времени).
+        self._stop_seq += 1
         acquired = self._lock.acquire(blocking=False)
         try:
             self._stop_paroli()
@@ -642,8 +675,18 @@ class TtsNode(Node):
         return response
 
     def _on_speak(self, request: Speak.Request, response: Speak.Response) -> Speak.Response:
+        # Счётчик стопа захватывается ДО блокировки. Если пока запрос ждал лок
+        # прилетел /stop (stop_seq вырос), запрос устарел и отвергается — это
+        # causal-отсечение гонки инициатора (chunk, отправленный за мс до того,
+        # как /stop дошёл до него). Без временного окна: любой запрос, пришедший
+        # ПОСЛЕ обработки /stop, захватит актуальный seq и пройдёт сразу.
+        seq = self._stop_seq
         with self._lock:
-            ok, msg = self._speak(request.text, request.volume)
+            if self._stopped(seq):
+                response.success = False
+                response.message = "stopped"
+                return response
+            ok, msg = self._speak(request.text, request.volume, seq)
         response.success = ok
         response.message = msg
         return response
@@ -654,7 +697,12 @@ def main(args: Optional[list[str]] = None) -> None:
     node: Optional[TtsNode] = None
     try:
         node = TtsNode()
-        rclpy.spin(node)
+        # MultiThreaded: блокирующий _on_speak (синтез до конца фразы) не должен
+        # занимать исполнительный поток — иначе /stop/stop_speech встают в
+        # очередь ЗА озвучку, которую обязаны убить.
+        executor = MultiThreadedExecutor()
+        executor.add_node(node)
+        executor.spin()
     except KeyboardInterrupt:
         pass
     finally:

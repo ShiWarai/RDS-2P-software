@@ -32,7 +32,6 @@ def generate_launch_description():
 
     topic = LaunchConfiguration("transcription_topic")
     service = LaunchConfiguration("speak_service")
-    echo = LaunchConfiguration("speak_echo_seconds")
     volume = LaunchConfiguration("tts_volume")
     backend = LaunchConfiguration("backend")
     local_osm_service = LaunchConfiguration("local_osm_service")
@@ -91,7 +90,6 @@ def generate_launch_description():
                               default_value="/audio/input/transcription"),
         DeclareLaunchArgument("speak_service",
                               default_value="/audio/output/speak"),
-        DeclareLaunchArgument("speak_echo_seconds", default_value="0.0"),
         DeclareLaunchArgument("tts_volume", default_value="3.0"),
 
         DeclareLaunchArgument(
@@ -188,8 +186,6 @@ def generate_launch_description():
             parameters=[{
                 "transcription_topic": topic,
                 "speak_service": service,
-                "speak_echo_seconds": ParameterValue(
-                    echo, value_type=float),
                 "backend": backend,
                 "local_osm_service": local_osm_service,
                 "local_osm_service_type": local_osm_service_type,

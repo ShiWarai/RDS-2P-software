@@ -22,6 +22,8 @@
 #include <audio_common_dsp/multi_channel_resampler.hpp>
 #include <audio_common_msgs/msg/audio_stamped.hpp>
 
+#include "rds_2p_audio/msg/stop.hpp"
+
 using namespace std::chrono_literals;
 
 namespace {
@@ -163,6 +165,23 @@ public:
         std::bind(&AudioPlayerNode::audio_callback, this, std::placeholders::_1));
 
     evict_timer_ = create_wall_timer(1s, std::bind(&AudioPlayerNode::evict, this));
+
+    // Единая шина прерываний: /stop с level >= SPEECH глушит остаток озвучки.
+    stop_sub_ = create_subscription<rds_2p_audio::msg::Stop>(
+        "/stop", rclcpp::QoS(rclcpp::KeepLast(5)),
+        [this](const rds_2p_audio::msg::Stop::SharedPtr msg) {
+          if (msg->level < rds_2p_audio::msg::Stop::LEVEL_SPEECH) return;
+          size_t dropped = 0;
+          {
+            std::lock_guard<std::mutex> lk(mutex_);
+            for (auto &kv : sources_) {
+              dropped += kv.second.buf.size();
+              kv.second.buf.clear();
+              kv.second.playing = false;
+            }
+          }
+          RCLCPP_INFO(get_logger(), "/stop(SPEECH): сброшено сэмплов: %zu", dropped);
+        });
 
     // Эталон воспроизведения: те же блоки, что ушли в устройство (RT-колбэк
     // кладёт их в очередь). Топик "played" ремуатится в /audio/played: его
@@ -533,6 +552,7 @@ private:
   std::map<std::string, Source> sources_;
 
   rclcpp::Subscription<audio_common_msgs::msg::AudioStamped>::SharedPtr sub_;
+  rclcpp::Subscription<rds_2p_audio::msg::Stop>::SharedPtr stop_sub_;
   rclcpp::TimerBase::SharedPtr evict_timer_;
   rclcpp::Publisher<audio_common_msgs::msg::AudioStamped>::SharedPtr reference_pub_;
   rclcpp::TimerBase::SharedPtr reference_timer_;
