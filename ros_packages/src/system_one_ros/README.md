@@ -26,30 +26,34 @@ uint32 latency_ms
 ## Native-узел
 
 Узел **`system_one`** сам грузит `KevEngine` из
-`system-one-rknn` и вызывает RKLLM напрямую. Параметры:
+`system-one-rknn` (dev, RKLLM 2.0.0) и вызывает RKLLM напрямую. Параметры:
 
 | Параметр | По умолчанию |
 |----------|--------------|
 | `model_root` | `ROS_OSM_MODEL_PATH` из `.env` |
-| `model_file` | пусто → первый `*rubot*.rkllm` в `model_root` |
+| `model_file` | пусто → первый `*rubot*.rkllm` в `model_root` (`*-200*` — fallback) |
 | `rkllm_lib` | пусто → автопоиск (см. ниже) |
 | `rknpu_lib` | пусто → автопоиск (см. ниже); отсутствие не фатально (предупреждение) |
 | `model` | `kev-0.8b` |
-| `max_context` | `2048` (файл до 16384, ~1 MiB/токен RAM) |
+| `max_context` | `2048` (потолок строки; арена ~1 MiB/токен RAM) |
 
 **Автопоиск RK-библиотек** (та же схема, что у `rkllm_node`, — один вендор на оба узла):
 первый существующий из 1) параметр `rkllm_lib`/`rknpu_lib` (или env
 `ROS_RKLLM_LIB`/`ROS_RKNPU_LIB`), 2) vendor пакета `rkllm_ros`
 (`<prefix>/lib/rkllm_ros/vendor/lib/librkllmrt.so`, `librknnrt.so` — unversioned),
-3) legacy `/opt/npu/librkllmrt-1.3.1.so` / `/opt/npu/librknnrt-2.3.2.so`.
+3) legacy `/opt/npu/librkllmrt-2.0.0.so` / `/opt/npu/librknnrt-2.3.2.so`.
 В robot-образах путь (2) — штатный, `/opt/npu` и симлинки не нужны.
 
-Активная модель — **`kev-0.8b-rubot-mirea-w8a8-opt0-ctx16384.rkllm`**
-(HF `ShiWarai/kev-0.8b-rubot-rknn`: русские команды робота + MIREA RAG gate).
+Активная модель — **`kev-0.8b-rubot-mirea-w8a8-opt0-ctx16384.rkllm`** (HF
+[`ShiWarai/kev-0.8b-rubot-rknn`](https://huggingface.co/ShiWarai/kev-0.8b-rubot-rknn),
+RKLLM Toolkit **2.0.0**, w8a8, пересобранный Rubot/MIREA: русские команды
+робота + MIREA RAG gate; окно задаётся `max_context` на init). Fallback —
+`kev-0.8b-w8a8-200.rkllm` (HF [`ShiWarai/kev-0.8b-rknn`](https://huggingface.co/ShiWarai/kev-0.8b-rknn),
+merged Qwen3.5-0.8B).
 Нужны также `tokenizer.json`, `pointer.json`, `q_weight.npy`, `q_bias.npy`,
-`k_weight.npy`, `k_bias.npy`. Старую `kev-0.8b-rknn` можно запустить через
-`model_root:=$ROS_MODELS_PATH/kev-0.8b-rknn` или переопределив
-`ROS_OSM_MODEL_PATH` в общем `.env`.
+`k_weight.npy`, `k_bias.npy`. Temperature в `pointer.json` — 2.2974
+(rubot-mirea3-e3; у `-200`-модели 1.35035); там же `serving_thresholds`
+(`no_command` 0.89, `mirea_gate` 0.5, `polite` 0.34, `direct` 0.5).
 
 Сборка и запуск:
 
@@ -74,18 +78,6 @@ ros2 launch system_one_ros system_one.launch.py \
 ros2 service call /system_one/health std_srvs/srv/Trigger '{}'
 ros2 run system_one_ros example_ask '{"model":"kev-0.8b","state":"привет","questions":{"q":{"type":"noul"}}}'
 ```
-
-## HTTP fallback
-
-Для удалённого/старого сервера system-one-rknn оставлен HTTP-клиент:
-
-```bash
-ros2 launch system_one_ros system_one.launch.py \
-  mode:=http server_url:=http://127.0.0.1:18477
-```
-
-Он создаёт те же `/system_one/ask` и `/system_one/health`, но внутри делает HTTP.
-Локальный контейнер этим пакетом больше не поднимается.
 
 ## Пример: несколько вопросов за один вызов
 
@@ -132,5 +124,6 @@ ros2 service call /system_one/ask llm_msgs_ros/srv/Ask \
 ## Замечания
 
 - Инференс сериализуется внутри ноды: параллельные `Ask` встают в очередь.
-- Native-режим использует `ctx16384`-файл; `max_context` по умолчанию 2048, поднимать при запасе RAM.
-- Для native нужны RKLLM 1.3.1 / RKNN 2.3.2 и доступ к `/dev/dri`, `/dev/dma_heap`.
+- Native-режим использует rubot 2.0.0-файл (`kev-0.8b-rubot-mirea-*.rkllm`):
+  `max_context` по умолчанию 2048, поднимать при запасе RAM (~1 MiB/токен).
+- Для native нужны RKLLM **2.0.0** / RKNN 2.3.2 (vendor `rkllm_ros`) и доступ к `/dev/dri`, `/dev/dma_heap`.

@@ -225,7 +225,7 @@ public:
     declare_parameter<std::string>("encoder_model_path", "");
     declare_parameter<std::string>("llm_model_path", "");
     declare_parameter<int>("max_new_tokens", 2048);
-    declare_parameter<int>("max_context_len", 16384);
+    declare_parameter<int>("max_context_len", 0);
     declare_parameter<int>("rknn_core_num", 3);
     declare_parameter<std::string>("img_start", "<|vision_start|>");
     declare_parameter<std::string>("img_end", "<|vision_end|>");
@@ -778,7 +778,7 @@ private:
   std::string encoder_path_;
   std::string llm_path_;
   int max_new_tokens_{2048};
-  int max_context_len_{16384};
+  int max_context_len_{0};
   int rknn_core_num_{3};
 
   std::string img_start_owned_;

@@ -15,8 +15,6 @@ class LimitError(Exception):
 
 
 CANONICAL = {
-    "laya-multilingual": "laya-multilingual",
-    "multilingual": "laya-multilingual",
     "kev-0.8b": "kev-0.8b",
     "kev-latest": "kev-0.8b",
 }
@@ -168,9 +166,12 @@ def assemble(item, probs):
     }
 
 
-def response(model, answers, input_tokens, output_tokens):
-    return {
+def response(model, answers, input_tokens, output_tokens, latency_ms=None):
+    body = {
         "model": model,
         "answers": answers,
         "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens},
     }
+    if latency_ms is not None:
+        body["latency_ms"] = latency_ms
+    return body

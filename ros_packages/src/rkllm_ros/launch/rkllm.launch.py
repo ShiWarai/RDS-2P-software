@@ -35,8 +35,8 @@ def generate_launch_description():
         DeclareLaunchArgument('max_new_tokens', default_value='2048'),
         DeclareLaunchArgument(
             'max_context_len',
-            default_value=os.environ.get('ROS_LLM_MAX_CONTEXT_LEN', '16384'),
-            description='Контекст модели'),
+            default_value=os.environ.get('ROS_LLM_MAX_CONTEXT_LEN', '0'),
+            description='Контекст модели (0 — из model.toml/.rkllm)'),
         DeclareLaunchArgument('rknn_core_num', default_value='3'),
         DeclareLaunchArgument('img_start', default_value='<|vision_start|>'),
         DeclareLaunchArgument('img_end', default_value='<|vision_end|>'),

@@ -56,6 +56,7 @@ def generate_launch_description():
     local_search_backend = LaunchConfiguration("local_search_backend")
     filler_enabled = LaunchConfiguration("filler_enabled")
     filler_text = LaunchConfiguration("filler_text")
+    filler_wav = LaunchConfiguration("filler_wav")
     warmup_on_start = LaunchConfiguration("warmup_on_start")
     warmup_wait_search = LaunchConfiguration("warmup_wait_search")
     osm_gate_enabled = LaunchConfiguration("osm_gate_enabled")
@@ -133,6 +134,10 @@ def generate_launch_description():
             "filler_enabled", default_value="true",
             description="Говорить короткое «Хм...» параллельно с расчётом LLM"),
         DeclareLaunchArgument("filler_text", default_value="Хм..."),
+        DeclareLaunchArgument(
+            "filler_wav", default_value="",
+            description="WAV (PCM16 mono) «Хм...» вместо TTS-синтеза; "
+                        "пусто — share/mirea_rag_ros/sounds/hm.wav"),
         DeclareLaunchArgument(
             "warmup_on_start", default_value="true",
             description="Прогреть OSM, RAG-поиск и LLM при старте"),
@@ -212,6 +217,7 @@ def generate_launch_description():
                 "filler_enabled": ParameterValue(
                     filler_enabled, value_type=bool),
                 "filler_text": filler_text,
+                "filler_wav": filler_wav,
                 "warmup_on_start": ParameterValue(
                     warmup_on_start, value_type=bool),
                 "warmup_wait_search": ParameterValue(

@@ -1,4 +1,12 @@
-"""Kev-0.8B w8a8 on RKLLM runtime 1.3.1. The pointer head stays on CPU."""
+"""Kev-0.8B w8a8 on RKLLM runtime 2.0.0.
+
+The pointer head stays on CPU. The row window is set at runtime via
+RKLLMParam.max_context_len (KEV_MAX_CONTEXT). The ctypes structs below mirror
+the 2.0.0 rkllm.h layout: RKLLMExtendParam gained enabled_cpus_order[8]
+(reserved 104->96, same size), RKLLMInferParam gained a save_checkpoint
+pointer before keep_history, and RKLLMInput gained position_ids/n_position_ids
+after the (multimodal-sized) union.
+"""
 import ctypes
 import glob
 import json
@@ -25,7 +33,8 @@ class _Extend(ctypes.Structure):
         ("enabled_cpus_mask", ctypes.c_uint32),
         ("n_batch", ctypes.c_uint8),
         ("use_cross_attn", ctypes.c_int8),
-        ("reserved", ctypes.c_uint8 * 104),
+        ("enabled_cpus_order", ctypes.c_uint8 * 8),
+        ("reserved", ctypes.c_uint8 * 96),
     ]
 
 
@@ -64,6 +73,10 @@ class _InputUnion(ctypes.Union):
         ("prompt_input", ctypes.c_char_p),
         ("embed_input", _EmbedIn),
         ("token_input", _TokenIn),
+        # 2.0.0 RKLLMInput's union is sized by RKLLMMultiModalInput (192 bytes
+        # on a 64-bit target); reserve it so position_ids/n_position_ids land at
+        # the offsets the runtime reads. Kev only fills token_input.
+        ("multimodal_input", ctypes.c_uint8 * 192),
     ]
 
 
@@ -73,6 +86,8 @@ class _Input(ctypes.Structure):
         ("enable_thinking", ctypes.c_bool),
         ("input_type", ctypes.c_int),
         ("input_data", _InputUnion),
+        ("position_ids", ctypes.POINTER(ctypes.c_int32)),
+        ("n_position_ids", ctypes.c_size_t),
     ]
 
 
@@ -82,6 +97,7 @@ class _Infer(ctypes.Structure):
         ("lora_params", ctypes.c_void_p),
         ("prompt_cache_params", ctypes.c_void_p),
         ("sampling_params", ctypes.c_void_p),
+        ("save_checkpoint", ctypes.c_void_p),
         ("keep_history", ctypes.c_int),
         ("max_new_tokens", ctypes.c_int32),
     ]
@@ -136,8 +152,8 @@ class _Callback(ctypes.Structure):
 
 class KevEngine:
     name = "kev-0.8b"
-    description = "Kev-0.8B Rubot/MIREA, RKLLM w8a8, context 16384"
-    release_date = "2026-11-28"
+    description = "Kev-0.8B merged into Qwen3.5-0.8B-Base, RKLLM 2.0.0 w8a8, runtime context"
+    release_date = "2026-12-24"
 
     def __init__(self, root, lib_path, model_file=None):
         try:
@@ -157,8 +173,10 @@ class KevEngine:
             candidates = sorted(glob.glob(os.path.join(root, "*.rkllm")))
             if not candidates:
                 raise SystemExit(f"в {root} нет *.rkllm")
-            preferred = [p for p in candidates if "rubot" in os.path.basename(p).lower()]
-            self._model_path = (preferred or candidates)[0]
+            # rubot 2.0.0 — целевая модель; -200 — fallback; иначе первый.
+            rubot = [p for p in candidates if "rubot" in os.path.basename(p).lower()]
+            modern = [p for p in candidates if "-200" in os.path.basename(p)]
+            self._model_path = (rubot or modern or candidates)[0]
         if not os.path.isfile(self._model_path):
             raise SystemExit(f"нет файла модели: {self._model_path}")
         print(f"kev model file {self._model_path}", flush=True)
@@ -233,7 +251,8 @@ class KevEngine:
         rk_input.role = b""
         rk_input.enable_thinking = False
         rk_input.input_type = RKLLM_INPUT_TOKEN
-        rk_input.input_data.token_input.input_ids = ctypes.cast(tokens, ctypes.POINTER(ctypes.c_int32))
+        rk_input.input_data.token_input.input_ids = ctypes.cast(
+            tokens, ctypes.POINTER(ctypes.c_int32))
         rk_input.input_data.token_input.n_tokens = len(ids)
         infer = _Infer()
         infer.mode = RKLLM_INFER_GET_LAST_HIDDEN_LAYER

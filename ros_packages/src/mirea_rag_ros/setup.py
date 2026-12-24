@@ -19,6 +19,8 @@ setup(
          glob.glob(os.path.join("config", "*"))),
         ("share/" + package_name + "/bundle",
          glob.glob(os.path.join("bundle", "*"))),
+        ("share/" + package_name + "/sounds",
+         glob.glob(os.path.join("sounds", "*.wav"))),
     ],
     install_requires=["setuptools"],
     zip_safe=True,

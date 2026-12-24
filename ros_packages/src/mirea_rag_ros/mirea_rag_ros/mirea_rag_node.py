@@ -23,6 +23,7 @@ stream_tts:=false возвращает прежний режим «весь от
 останавливает генерацию (cancel goal RKLLM); озвучку и хвост в плеере глушат
 сами paroli_ros и audio_player (они тоже слушают /stop).
 """
+import array
 import os
 import re
 import shutil
@@ -30,18 +31,24 @@ import subprocess
 import sys
 import threading
 import time
+import wave
 from pathlib import Path
 
+import numpy as np
 import yaml
 
 from .env import load_env
 
 import rclpy
+from audio_common_msgs.msg import AudioStamped
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rds_2p_audio.msg import Stop, Transcription
 from rds_2p_audio.srv import Speak
+
+PA_INT16 = 8
 
 
 class _Interrupted(Exception):
@@ -57,6 +64,29 @@ def _package_dir() -> Path:
 
 
 _PACKAGE_DIR = _package_dir()
+
+
+def _np_int16_to_ros_sequence(samples: np.ndarray) -> array.array:
+    """Быстрее .tolist(): без списка Python на каждый сэмпл (меньше джиттера)."""
+    flat = np.asarray(samples, dtype=np.int16).reshape(-1)
+    out = array.array("h")
+    out.frombytes(flat.tobytes())
+    return out
+
+
+def _load_wav_mono_i16(path: str) -> tuple[np.ndarray, int] | None:
+    """WAV (PCM16, моно) → (samples, rate); None при любой ошибке/формате."""
+    try:
+        with wave.open(path, "rb") as w:
+            if w.getnchannels() != 1 or w.getsampwidth() != 2:
+                return None
+            rate = int(w.getframerate())
+            frames = w.readframes(w.getnframes())
+    except (OSError, wave.Error):
+        return None
+    if rate <= 0 or not frames:
+        return None
+    return np.frombuffer(frames, dtype=np.int16).copy(), rate
 
 
 def _find_env_file() -> Path | None:
@@ -239,6 +269,10 @@ class MireaRagNode(Node):
         # «Хм...» параллельно с расчётом LLM, чтобы не было тишины.
         self.declare_parameter("filler_enabled", True)
         self.declare_parameter("filler_text", "Хм...")
+        # WAV-филлер (PCM16 mono): пусто — share/mirea_rag_ros/sounds/hm.wav.
+        # Файл есть → публикуем прямо в /audio/output, без синтеза paroli.
+        self.declare_parameter("filler_wav", "")
+        self.declare_parameter("audio_output_topic", "/audio/output")
         # Прогрев тяжёлых моделей при старте, а не на первом вопросе.
         self.declare_parameter("warmup_on_start", True)
         self.declare_parameter("warmup_search", True)
@@ -314,6 +348,21 @@ class MireaRagNode(Node):
                                 .get_parameter_value().bool_value)
         self._filler_text = (self.get_parameter("filler_text")
                              .get_parameter_value().string_value or "").strip()
+        self._audio_topic = (self.get_parameter("audio_output_topic")
+                             .get_parameter_value().string_value or "").strip()
+        filler_wav = (self.get_parameter("filler_wav")
+                      .get_parameter_value().string_value or "").strip()
+        self._filler_wav = filler_wav or str(_PACKAGE_DIR / "sounds" / "hm.wav")
+        self._filler_pcm = None
+        self._filler_rate = 0
+        if self._filler_enabled and self._audio_topic:
+            loaded = _load_wav_mono_i16(self._filler_wav)
+            if loaded is not None:
+                self._filler_pcm, self._filler_rate = loaded
+            else:
+                self.get_logger().warn(
+                    f"filler_wav не загружен ({self._filler_wav}) — "
+                    "filler через TTS")
         self._warmup_enabled = (self.get_parameter("warmup_on_start")
                                 .get_parameter_value().bool_value)
         self._warmup_search = (self.get_parameter("warmup_search")
@@ -423,6 +472,16 @@ class MireaRagNode(Node):
         self._group = ReentrantCallbackGroup()
         self._speak_client = self.create_client(
             Speak, self._service, callback_group=self._group)
+        self._filler_pub = None
+        if self._filler_pcm is not None:
+            qos = QoSProfile(
+                reliability=ReliabilityPolicy.BEST_EFFORT,
+                durability=DurabilityPolicy.VOLATILE,
+                history=HistoryPolicy.KEEP_LAST,
+                depth=50,
+            )
+            self._filler_pub = self.create_publisher(
+                AudioStamped, self._audio_topic, qos)
         self.create_subscription(
             Transcription, self._topic, self._on_transcription, 10,
             callback_group=self._group)
@@ -433,6 +492,13 @@ class MireaRagNode(Node):
             f"мост запущен: {self._topic} → RAG → {self._service} "
             f"(прерывание: /stop>={Stop.LEVEL_SPEECH}, "
             f"volume {self._volume}, root={_PACKAGE_DIR})")
+        if self._filler_pcm is not None:
+            self.get_logger().info(
+                f"filler: wav {self._filler_wav} "
+                f"({self._filler_pcm.size / float(self._filler_rate):.2f} с) → "
+                f"{self._audio_topic} (без TTS)")
+        elif self._filler_enabled and self._filler_text:
+            self.get_logger().info(f"filler: TTS «{self._filler_text}»")
         self.get_logger().info(
             f"RAG_API={_rc.BASE} · OSM={_rc.OSM_MODEL} enabled={_rc.OSM_ENABLED} "
             f"· nospeak={_rc.NOSPEAK_MODE} (env: {_ENV_FILE or 'defaults'})")
@@ -798,9 +864,25 @@ class MireaRagNode(Node):
                 daemon=True, name="mirea_rag_ready_phrase").start()
 
     def _start_filler(self, done: threading.Event) -> None:
-        """Сказать короткое «Хм...» и не ждать его — LLM считается параллельно."""
+        """Сказать короткое «Хм...» и не ждать его — LLM считается параллельно.
+
+        filler_wav (PCM16 mono) — публикуем напрямую в /audio/output, без
+        синтеза paroli: «раздумья» не тратят инференс TTS. Нет wav — прежний
+        путь через Speak.
+        """
         try:
-            if not self._filler_enabled or not self._filler_text:
+            if not self._filler_enabled:
+                done.set()
+                return
+            if self._filler_pcm is not None and self._filler_pub is not None:
+                self.get_logger().info(
+                    f"произносим: «{self._filler_text or 'Хм...'}» "
+                    "(wav, пока LLM считает)")
+                threading.Thread(
+                    target=self._publish_filler_wav, args=(done,),
+                    daemon=True, name="mirea_rag_filler_wav").start()
+                return
+            if not self._filler_text:
                 done.set()
                 return
             cli = self._speak_client
@@ -828,6 +910,50 @@ class MireaRagNode(Node):
         except Exception as e:  # noqa: BLE001
             done.set()
             self.get_logger().warn(f"filler: {e}")
+
+    def _publish_filler_wav(self, done: threading.Event) -> None:
+        """WAV-филлер → AudioStamped в /audio/output (как tts_node: int16 mono,
+        chunk 4096, первые publish_lead_sec — burst'ом, дальше в темпе 1x).
+        done взводится по концу публикации; /stop обрывает публикацию."""
+        try:
+            pcm = self._filler_pcm
+            if pcm is None:
+                return
+            gain = float(self._volume)
+            if gain != 1.0:
+                y = pcm.astype(np.float64) * gain
+                pcm = np.clip(y, -32768.0, 32767.0).astype(np.int16)
+            sr = int(self._filler_rate) or 44100
+            chunk = 4096
+            lead = 0.5
+            t_next = time.monotonic() - lead
+            clock = self.get_clock()
+            i = 0
+            n = pcm.size
+            while i < n:
+                if self._stop_event.is_set():
+                    return
+                piece = pcm[i:i + chunk]
+                if piece.size == 0:
+                    break
+                msg = AudioStamped()
+                msg.header.stamp = clock.now().to_msg()
+                msg.header.frame_id = "tts.filler"
+                msg.audio.info.format = PA_INT16
+                msg.audio.info.channels = 1
+                msg.audio.info.rate = sr
+                msg.audio.info.chunk = int(piece.size)
+                msg.audio.audio_data.int16_data = _np_int16_to_ros_sequence(piece)
+                self._filler_pub.publish(msg)
+                i += chunk
+                t_next += piece.size / float(sr)
+                delay = t_next - time.monotonic()
+                if delay > 0:
+                    time.sleep(delay)
+        except Exception as e:  # noqa: BLE001
+            self.get_logger().warn(f"filler wav: {e}")
+        finally:
+            done.set()
 
     # --- генерация ответа и произнесение -----------------------------------
     def _cleanup_interrupt(self, question: str) -> None:

@@ -15,12 +15,6 @@ install(DIRECTORY
 )
 
 install(PROGRAMS
-  scripts/system_one_client.py
-  DESTINATION lib/${PROJECT_NAME}
-  RENAME system_one_client
-)
-
-install(PROGRAMS
   scripts/system_one_native.py
   DESTINATION lib/${PROJECT_NAME}
   RENAME system_one_native

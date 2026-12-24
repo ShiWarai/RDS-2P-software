@@ -45,7 +45,6 @@ def generate_launch_description():
         FindPackageShare("ftservo_ros"), "config", "config_example.yaml"])
     offsets_config = PathJoinSubstitution([
         FindPackageShare("rds_2p"), "config", "joint_offsets_example.yaml"])
-    bundle = LaunchConfiguration("local_bundle_dir")
 
     return LaunchDescription([
         DeclareLaunchArgument(
@@ -120,9 +119,6 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "llm_model_path",
             default_value=os.environ.get("ROS_LLM_RKLLM_PATH", "")),
-        DeclareLaunchArgument(
-            "system_one_url", default_value="http://127.0.0.1:18477",
-            description="HTTP fallback (mode=http); native OSM URL не использует"),
         DeclareLaunchArgument(
             "osm_max_context", default_value="2048",
             description="Потолок строки Kev (файл до 16384, ~1 MiB/токен RAM)"),
@@ -254,7 +250,7 @@ def generate_launch_description():
                 "encoder_model_path": LaunchConfiguration("encoder_model_path"),
                 "llm_model_path": LaunchConfiguration("llm_model_path"),
                 "max_context_len": os.environ.get(
-                    "ROS_LLM_MAX_CONTEXT_LEN", "16384"),
+                    "ROS_LLM_MAX_CONTEXT_LEN", "0"),
                 "apply_chat_template": os.environ.get(
                     "ROS_LLM_APPLY_CHAT_TEMPLATE", "false"),
                 "chat_template_system": os.environ.get(
@@ -272,8 +268,6 @@ def generate_launch_description():
                     FindPackageShare("system_one_ros"), "launch",
                     "system_one.launch.py"])]),
             launch_arguments={
-                "mode": "native",
-                "server_url": LaunchConfiguration("system_one_url"),
                 "model_root": LaunchConfiguration("osm_model_root"),
                 "model_file": LaunchConfiguration("osm_model_file"),
                 "max_context": LaunchConfiguration("osm_max_context"),

@@ -1,13 +1,12 @@
 """One Kev question as a single causal row.
 
 Questions are encoded separately. A packed row would let later questions leak
-into the Gated DeltaNet state, and the published file holds 16384 tokens.
+into the Gated DeltaNet state.
 
-The serving limit can be lower than the file capacity: RKLLM keeps one row
-per request and its arena grows by about 1 MiB per token, so the row that
-fits depends on the node RAM, not on the .rkllm file. KEV_MAX_CONTEXT sets
-that per-deployment number; anything above the file capacity is a config
-error.
+The row window is set at runtime; RKLLM keeps one row per request and its
+arena grows by about 1 MiB per token, so the row that fits depends on the
+node RAM. KEV_MAX_CONTEXT sets that per-deployment number; anything above
+MAX_CONTEXT is a config error.
 """
 import json
 import os

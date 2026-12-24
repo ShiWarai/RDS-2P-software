@@ -9,6 +9,7 @@
 
   <depend>rclpy</depend>
   <depend>rds_2p_audio</depend>
+  <depend>audio_common_msgs</depend>
   <!-- Звук/файлы «готовности» (data/sounds) лежат в share rds_2p_commands. -->
   <depend>rds_2p_commands</depend>
   <!-- Локальный бэкенд (backend:=local): SystemOne/Ask + ChatCompletion.

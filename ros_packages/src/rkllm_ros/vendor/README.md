@@ -9,35 +9,39 @@ CMake без них падает с `FATAL_ERROR` (см. `CMakeLists.txt`).
 |------|--------|
 | `lib/librkllmrt.so` | `rknn-llm/rkllm-runtime/Linux/librkllm_api/aarch64/librkllmrt.so` |
 | `include/rkllm.h` | `rknn-llm/rkllm-runtime/Linux/librkllm_api/include/rkllm.h` |
-| `lib/librknnrt.so` | `rknn-llm/examples/multimodal_model_demo/deploy/3rdparty/librknnrt/Linux/librknn_api/aarch64/librknnrt.so` |
-| `include/rknn_api.h` | `…/librknnrt/Linux/librknn_api/include/rknn_api.h` |
+| `lib/librknnrt.so` | `rknn-llm/examples/3rdparty/rknn/Linux/librknn_api/aarch64/librknnrt.so` |
+| `include/rknn_api.h` | `rknn-llm/examples/3rdparty/rknn/Linux/librknn_api/include/rknn_api.h` |
 
-`src/image_enc.cc` / `image_enc.h` в пакете — копии `multimodal_model_demo/deploy/src/`
-(лицензия Rockchip, шапка файлов). При обновлении demo сверьте их diff'ом.
+`src/image_enc.cc` / `image_enc.h` / `encoder_output.h` в пакете — копии
+`multimodal_model_demo/deploy/src/` (лицензия Rockchip, шапка файлов).
+При обновлении demo сверьте их diff'ом.
 
-## Текущие версии (2026-10)
+## Текущие версии (2026-12)
 
-- **RKLLM runtime 1.3.1** (`release-v1.3.1`, commit `f739053`) — `rkllm_init` принимает
-  `RKLLMCallback*`, мультимодальные теги в `RKLLMInput.multimodal_input.image.*`.
-- **librknnrt 2.3.2** (тот же тег; в 1.3.1 не менялся относительно 1.2.3).
+- **RKLLM runtime 2.0.0** (`release-v2.0.0`, commit `fb810a5`) — `RKLLMExtendParam`
+  получил `enabled_cpus_order[8]`, `RKLLMInferParam` — `save_checkpoint`,
+  `RKLLMInput` — `position_ids`/`n_position_ids`. Модель `.rkllm`, сконвертированная
+  toolkit'ом 2.0.0 (Qwen3.5-2B w4a8, Kev-0.8B 200), грузится **только** рантаймом 2.0.0.
+- **librknnrt 2.3.2** (тот же тег; в 2.0.0 не менялся относительно 1.3.1).
+- Обратная несовместимость: рантайм 2.0.0 **не грузит** модели toolkit'а 1.x.
 
 ## Обновление
 
 ```bash
 # полный чекаут окружения rknn-llm нужного релиза:
-cd ~/rknn-llm && git fetch --tags && git checkout release-v1.3.1
+cd ~/rknn-llm && git fetch --tags && git checkout release-v2.0.0
 
 cd ~/RDS-2P-software/ros_packages/src/rkllm_ros
 cp ~/rknn-llm/rkllm-runtime/Linux/librkllm_api/include/rkllm.h       vendor/include/
 cp ~/rknn-llm/rkllm-runtime/Linux/librkllm_api/aarch64/librkllmrt.so vendor/lib/
-cp ~/rknn-llm/examples/multimodal_model_demo/deploy/3rdparty/librknnrt/Linux/librknn_api/include/rknn_api.h   vendor/include/
-cp ~/rknn-llm/examples/multimodal_model_demo/deploy/3rdparty/librknnrt/Linux/librknn_api/aarch64/librknnrt.so vendor/lib/
+cp ~/rknn-llm/examples/3rdparty/rknn/Linux/librknn_api/include/rknn_api.h   vendor/include/
+cp ~/rknn-llm/examples/3rdparty/rknn/Linux/librknn_api/aarch64/librknnrt.so vendor/lib/
 ```
 
 Проверка версий:
 
 ```bash
-strings vendor/lib/librkllmrt.so | grep "RKLLM SDK"      # version: 1.3.1
+strings vendor/lib/librkllmrt.so | grep "RKLLM SDK"      # version: 2.0.0
 strings vendor/lib/librknnrt.so | grep "librknnrt version"
 ```
 

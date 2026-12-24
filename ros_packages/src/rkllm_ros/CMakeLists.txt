@@ -85,13 +85,21 @@ install(PROGRAMS
   scripts/example_chat.py
   scripts/example_vision.py
   scripts/clear_kv_cache.py
-  scripts/system_one_node.py
   DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   set(ament_cmake_copyright_FOUND TRUE)
   set(ament_cmake_cpplint_FOUND TRUE)
+  # Копии Rockchip (multimodal_model_demo + rknn-llm SDK headers) — стиль
+  # demo'а, не переформатируем (см. vendor/README.md).
+  set(ament_cmake_uncrustify_ADDITIONAL_EXCLUDE
+    "src/image_enc.cc"
+    "src/image_enc.h"
+    "src/encoder_output.h"
+    "vendor/include/rkllm.h"
+    "vendor/include/rknn_api.h"
+  )
   ament_lint_auto_find_test_dependencies()
 endif()
 

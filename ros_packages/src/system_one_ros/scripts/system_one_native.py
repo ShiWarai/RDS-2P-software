@@ -85,13 +85,13 @@ class SystemOneNative(Node):
         self.declare_parameter('rkllm_lib', os.environ.get('ROS_RKLLM_LIB', ''))
         self.declare_parameter('rknpu_lib', os.environ.get('ROS_RKNPU_LIB', ''))
         self.declare_parameter('model', 'kev-0.8b')
-        # Потолок строки Kev; файл держит 16384, но арена ~1 MiB/токен.
+        # Потолок строки Kev (RAM арены ~1 MiB/токен; окно задаётся при init).
         self.declare_parameter('max_context', 2048)
 
         root = self._string_param('model_root')
         rkllm_lib = _resolve_rk_lib(
             self._string_param('rkllm_lib'), 'ROS_RKLLM_LIB',
-            'librkllmrt.so', '/opt/npu/librkllmrt-1.3.1.so')
+            'librkllmrt.so', '/opt/npu/librkllmrt-2.0.0.so')
         rknpu_lib = _resolve_rk_lib(
             self._string_param('rknpu_lib'), 'ROS_RKNPU_LIB',
             'librknnrt.so', '/opt/npu/librknnrt-2.3.2.so')
@@ -205,13 +205,15 @@ class SystemOneNative(Node):
             model, state, items = parse_request(payload, self._known)
             answers = {}
             tokens = 0
+            latency = 0.0
             with self._lock:
                 for item in items:
-                    logits, used, _elapsed = self._engine.forward(state, item)
+                    logits, used, elapsed = self._engine.forward(state, item)
                     probs = softmax(logits, self._engine.temperature(item['kind']))
                     answers[item['id']] = assemble(item, probs)
                     tokens += used
-            body = response(model, answers, tokens, 0)
+                    latency += elapsed
+            body = response(model, answers, tokens, 0, latency_ms=round(latency, 1))
         except ApiError as exc:
             response_msg.http_status = int(exc.status)
             response_msg.message = str(exc)[:400]

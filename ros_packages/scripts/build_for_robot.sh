@@ -325,14 +325,13 @@ mkdir -p src/vosk_ros/models
 
 # Vendor для rkllm_ros: RKLLM/RKNN runtime (.so + заголовки). Качаем с GitHub
 # airockchip/rknn-llm; fallback — локальный клон (~/rknn-llm, override: RKLLM_SRC).
-# Ref закреплён на release-v1.3.1 (override: RKLLM_REF): rkllm_node.cpp написан под SDK 1.3.1
-# (RKLLMCallback*, вложенные multimodal_input.image.*, max_new_tokens в RKLLMInferParam —
-# добавлено в 1.3.0; на 1.2.3 пакет не компилируется). Не поднимать ref без
-# переписывания rkllm_node.cpp под новый API.
+# Ref закреплён на release-v2.0.0 (override: RKLLM_REF): rkllm_node.cpp написан под SDK 2.0.0
+# (RKLLMExtendParam.enabled_cpus_order, RKLLMInferParam.save_checkpoint, RKLLMInput.position_ids;
+# рантайм 2.0.0 грузит только модели toolkit'а 2.0.0 — Qwen3.5-2B w4a8, Kev-0.8B 200).
 # CMakeLists rkllm_ros фаталит без этих файлов, поэтому в native режиме отсутствующие
 # файлы = ошибка сборки, в docker-prepare — предупреждение (NPU=0 всё равно скипает пакет).
 RKLLM_VENDOR_DIR="src/rkllm_ros/vendor"
-RKLLM_REF="${RKLLM_REF:-release-v1.3.1}"
+RKLLM_REF="${RKLLM_REF:-release-v2.0.0}"
 RKLLM_RAW="https://raw.githubusercontent.com/airockchip/rknn-llm/$RKLLM_REF"
 RKLLM_LOCAL_CLONE="${RKLLM_SRC:-$HOME/rknn-llm}"
 _rkllm_sz() { stat -c%s "$1" 2>/dev/null || echo 0; }
@@ -359,9 +358,9 @@ rkllm_ensure_file() {
 echo "🧩 Готовим vendor rkllm_ros (librkllmrt.so / librknnrt.so / rkllm.h / rknn_api.h)..."
 RKLLM_OK=true
 rkllm_ensure_file "lib/librkllmrt.so" "rkllm-runtime/Linux/librkllm_api/aarch64/librkllmrt.so" 1000000 || RKLLM_OK=false
-rkllm_ensure_file "lib/librknnrt.so" "examples/multimodal_model_demo/deploy/3rdparty/librknnrt/Linux/librknn_api/aarch64/librknnrt.so" 1000000 || RKLLM_OK=false
+rkllm_ensure_file "lib/librknnrt.so" "examples/3rdparty/rknn/Linux/librknn_api/aarch64/librknnrt.so" 1000000 || RKLLM_OK=false
 rkllm_ensure_file "include/rkllm.h" "rkllm-runtime/Linux/librkllm_api/include/rkllm.h" 1000 || RKLLM_OK=false
-rkllm_ensure_file "include/rknn_api.h" "examples/multimodal_model_demo/deploy/3rdparty/librknnrt/Linux/librknn_api/include/rknn_api.h" 1000 || RKLLM_OK=false
+rkllm_ensure_file "include/rknn_api.h" "examples/3rdparty/rknn/Linux/librknn_api/include/rknn_api.h" 1000 || RKLLM_OK=false
 if [ "$RKLLM_OK" != true ]; then
     if [ "$MODE" = native ] || [ "${NPU:-0}" = "1" ]; then
         echo "❌ rkllm_ros: vendor-библиотеки не получены (ни GitHub, ни локальный клон)." >&2

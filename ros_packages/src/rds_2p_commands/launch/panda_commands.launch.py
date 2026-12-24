@@ -27,9 +27,6 @@ from ament_index_python.packages import get_package_share_directory
 def generate_launch_description():
     args = [
         DeclareLaunchArgument(
-            'mode', default_value='native',
-            description='native — Kev в ROS 2 ноде; http — клиент контейнера'),
-        DeclareLaunchArgument(
             'model_root',
             default_value=os.environ.get('ROS_OSM_MODEL_PATH', ''),
             description='Каталог Kev Rubot/MIREA для native'),
@@ -37,15 +34,16 @@ def generate_launch_description():
             'model_file', default_value='',
             description='Имя .rkllm; пусто — автоопределение в model_root'),
         DeclareLaunchArgument(
-            'rkllm_lib', default_value='/opt/npu/librkllmrt-1.3.1.so'),
+            'rkllm_lib', default_value='',
+            description='librkllmrt (явный путь); пусто — автопоиск в ноде '
+                        '(env → vendor rkllm_ros → legacy /opt/npu)'),
         DeclareLaunchArgument(
-            'rknpu_lib', default_value='/opt/npu/librknnrt-2.3.2.so'),
+            'rknpu_lib', default_value='',
+            description='librknnrt (явный путь, RTLD_GLOBAL до RKLLM); '
+                        'пусто — автопоиск в ноде'),
         DeclareLaunchArgument(
             'max_context', default_value='2048',
             description='Потолок строки Kev (файл до 16384, ~1 MiB/токен RAM)'),
-        DeclareLaunchArgument(
-            'server_url', default_value='http://127.0.0.1:18477',
-            description='HTTP API system-one-rknn (только mode=http)'),
         DeclareLaunchArgument(
             'include_system_one', default_value='true',
             description='Поднимать system_one_ros/system_one.launch.py'),
@@ -69,7 +67,7 @@ def generate_launch_description():
             description='Порог уверенности choice (0 = выключен)'),
         DeclareLaunchArgument(
             'timeout_sec', default_value='30.0',
-            description='Таймаут HTTP-запроса классификации, с'),
+            description='Таймаут запроса классификации (сервис Ask), с'),
         DeclareLaunchArgument(
             'panda_action', default_value='/robot/panda_command',
             description='Action rds_2p_commands/PandaCommand'),
@@ -109,13 +107,11 @@ def generate_launch_description():
         ]),
         condition=IfCondition(LaunchConfiguration('include_system_one')),
         launch_arguments={
-            'mode': LaunchConfiguration('mode'),
             'model_root': LaunchConfiguration('model_root'),
             'model_file': LaunchConfiguration('model_file'),
             'rkllm_lib': LaunchConfiguration('rkllm_lib'),
             'rknpu_lib': LaunchConfiguration('rknpu_lib'),
             'max_context': LaunchConfiguration('max_context'),
-            'server_url': LaunchConfiguration('server_url'),
         }.items(),
     )
 

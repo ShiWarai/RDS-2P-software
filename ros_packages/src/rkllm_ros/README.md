@@ -5,7 +5,7 @@ ROS 2 (Humble): **RKNN vision encoder** + **RKLLM**, один унифициро
 ## Зависимости
 
 - Системные: OpenCV (`cv_bridge`), `sensor_msgs`, `rclcpp`, `rclcpp_action`.
-- **Vendor:** см. [vendor/README.md](vendor/README.md) (текущий: RKLLM runtime **1.3.1**, librknnrt 2.3.2).
+- **Vendor:** см. [vendor/README.md](vendor/README.md) (текущий: RKLLM runtime **2.0.0**, librknnrt 2.3.2).
 
 Модели **`.rknn` / `.rkllm`** не в git — пути через параметры launch.
 
@@ -63,7 +63,7 @@ ros2 run rkllm_ros example_vision.py "Что видишь? Ответь крат
 
 Полноценный OpenAI-массив `messages[]` в ROS 2 потребовал бы своих `.msg`; здесь **один user-turn за goal**. Клиент **`example_chat.py`** по умолчанию шлёт **одну реплику за раз** с **`keep_history=true`** (согласовано с **`persist_session_kv:=true`** на ноде). Режим **`--replay`** восстанавливает повтор всего диалога в **`user_message`** и **`keep_history=false`** — совместим с **`persist_session_kv:=false`**.
 
-**`system_prompt` в goal** (опционально): пусто — текущий шаблон/история не меняются. При **`apply_chat_template:=false`** (нативный шаблон) промпт один раз встраивается в первый user-turn (`system\n\nuser`), при смене промпта KV сбрасывается; повтор того же промпта в следующих goal не дублируется — **delta prefill**, поведение встроенного шаблона (включая `enable_thinking=false`) сохраняется. **`~/clear_kv_cache`** сбрасывает и встроенный промпт; следующий goal с тем же `system_prompt` встроит его снова. При **`apply_chat_template:=true`** промпт задаётся как настоящая system-часть ручного ChatML через **`rkllm_set_chat_template`**, смена промпта очищает KV полностью; **`~/clear_kv_cache`** сохраняет system (`keep_system_prompt=1`), поэтому после сброса истории system не пересчитывается. В ручном режиме авто-обработка `enable_thinking` отключена — thinking зависит от модели и промпта. Клиенты: **`example_chat.py --system '...'`**, **`example_vision.py --system '...'`**. `max_context_len` по умолчанию **8192** — максимум для Gemma-4-E2B RKLLM (`v1.3.1-8k`); для Qwen3.5-2B поднимайте до **16384**.
+**`system_prompt` в goal** (опционально): пусто — текущий шаблон/история не меняются. При **`apply_chat_template:=false`** (нативный шаблон) промпт один раз встраивается в первый user-turn (`system\n\nuser`), при смене промпта KV сбрасывается; повтор того же промпта в следующих goal не дублируется — **delta prefill**, поведение встроенного шаблона (включая `enable_thinking=false`) сохраняется. **`~/clear_kv_cache`** сбрасывает и встроенный промпт; следующий goal с тем же `system_prompt` встроит его снова. При **`apply_chat_template:=true`** промпт задаётся как настоящая system-часть ручного ChatML через **`rkllm_set_chat_template`**, смена промпта очищает KV полностью; **`~/clear_kv_cache`** сохраняет system (`keep_system_prompt=1`), поэтому после сброса истории system не пересчитывается. В ручном режиме авто-обработка `enable_thinking` отключена — thinking зависит от модели и промпта. Клиенты: **`example_chat.py --system '...'`**, **`example_vision.py --system '...'`**. `max_context_len` по умолчанию **4096** — `max_context_len` из `model.toml` Qwen3.5-2B w4a8 (поднимайте до 16384 при запасе RAM арены ~1 MiB/токен; для Gemma-4-E2B — 8192).
 
 Параметры **`top_k`**, **`top_p`**, **`temperature`**, **`repeat_penalty`** (и при необходимости **`frequency_penalty`**, **`presence_penalty`**) задаются как у **`RKLLMParam`** и применяются в **`rkllm_init`**. Дефолты launch/ноды выровнены под **`generation_config.json`** веса **Qwen3-VL-2B-Instruct** на Hugging Face (`top_k=20`, `top_p=0.8`, `temperature=0.7`, `repeat_penalty=1.0`; на плате после квантования может понадобиться подстройка — актуально и для **Qwen3.5-2B**). **`persist_session_kv`** (по умолчанию **true**): режим как в demo — **`RKLLMInferParam.keep_history = 1`** всегда, из обработчика goal не вызывается **`rkllm_clear_kv_cache`** в зависимости от goal; сброс только сервисом **`~/clear_kv_cache`**. Значение **`false`** — legacy: **`keep_history`** и очистка KV по полю goal.
 
@@ -98,9 +98,11 @@ set -a; source ros_packages/.env; set +a   # из корня; из ros_packages 
 ros2 launch rkllm_ros rkllm.launch.py
 ```
 
-Пути берутся из `ROS_LLM_ENCODER_PATH` / `ROS_LLM_RKLLM_PATH` (см. `.env`). Пример использует **Gemma-4-E2B-IT** (HF [`HanzoHuang/gemma-4-E2B-it-RKLLM`](https://huggingface.co/HanzoHuang/gemma-4-E2B-it-RKLLM), `v1.3.1-8k/RK3588`, w8a8, контекст 8192; RKLLM Toolkit 1.3.1, RKNN runtime 2.5.0); для Qwen3.5-2B / Qwen3-VL (`t-firefly/qwen3.5-2b-rkllm-rk3588`) модель несёт встроенный шаблон — **`apply_chat_template`** держите `false`.
+Пути берутся из `ROS_LLM_ENCODER_PATH` / `ROS_LLM_RKLLM_PATH` (см. `.env`). Пример использует **Qwen3.5-2B W4A8** (HF [`ShiWarai/qwen3.5-2b-rkllm-rk3588-w4a8`](https://huggingface.co/ShiWarai/qwen3.5-2b-rkllm-rk3588-w4a8), RKLLM Toolkit 2.0.0, контекст 4096, **VL-сборка**: `.rkllm` + отдельный vision encoder `qwen3.5-2b_vision_rk3588.rknn` в том же каталоге; `encoder_model_path` — обязательный параметр узла). Qwen3.5-2B несёт встроенный шаблон — **`apply_chat_template`** держите `false`.
 
-**Чат-шаблон для Gemma-4.** Встроенный шаблон `.rkllm` рантайм 1.3.1 не парсит (`Failed to parse chat_template: invalid format detected` — Gemma 4 использует новые токены `<|turn>`/`<turn|>` вместо `<|im_start|>`), без ручного шаблона модель отвечает одним пустым токеном. В `.env` выставляется `ROS_LLM_APPLY_CHAT_TEMPLATE:=true` и канонический формат Google (`chat_template.jinja`):
+**Версия рантайма 2.0.0:** `.rkllm`, сконвертированный RKLLM-Toolkit **2.0.0** (Qwen3.5-2B w4a8, Kev-0.8B), грузится только `librkllmrt >= 2.0.0`; рантайм 2.0.0, наоборот, не грузит модели toolkit'а 1.x. `vendor/` обновляется по [vendor/README.md](vendor/README.md).
+
+**Чат-шаблон для Gemma-4.** Встроенный шаблон `.rkllm` не парсится (`Failed to parse chat_template: invalid format detected` — Gemma 4 использует новые токены `<|turn>`/`<turn|>` вместо `<|im_start|>`), без ручного шаблона модель отвечает одним пустым токеном. В `.env` выставляется `ROS_LLM_APPLY_CHAT_TEMPLATE:=true` и канонический формат Google (`chat_template.jinja`):
 
 ```
 ROS_LLM_CHAT_TEMPLATE_SYSTEM="@none"          # пустой system (см. ниже)
@@ -249,9 +251,13 @@ ros2 service call /system_one/ask llm_msgs_ros/srv/Ask \
   "{request_json: '{\"model\":\"kev-0.8b\",\"state\":\"Панда, дай лапу\",\"questions\":{\"q\":{\"type\":\"choice\",\"criteria\":{\"give_paw\":\"протянуть лапу\",\"sit\":\"сесть\"}}}}'}"
 ```
 
-Старый HTTP-клиент `rkllm_ros/system_one_node.py` оставлен только для внешнего
-system-one-rknn (`ros2 launch rkllm_ros system_one.launch.py server_url:=...`);
-локальный контейнер этим пакетом больше не поднимается.
+Актуальный Kev — **RKLLM Toolkit 2.0.0**: рабочая модель
+`kev-0.8b-rubot-mirea-w8a8-opt0-ctx16384.rkllm` (HF
+[`ShiWarai/kev-0.8b-rubot-rknn`](https://huggingface.co/ShiWarai/kev-0.8b-rubot-rknn),
+русские команды + MIREA RAG gate), fallback — `kev-0.8b-w8a8-200.rkllm`
+(HF [`ShiWarai/kev-0.8b-rknn`](https://huggingface.co/ShiWarai/kev-0.8b-rknn));
+engine в `system_one_ros/osm_app` — порт `system-one-rknn` (dev) на ctypes
+struct'ах rkllm.h 2.0.0, тот же vendor-рантайм, что у `rkllm_node`.
 
 ## Контекст и грабли
 
@@ -260,7 +266,7 @@ system-one-rknn (`ros2 launch rkllm_ros system_one.launch.py server_url:=...`);
 - **`cv_bridge` / NumPy 2:** сборки ROS Humble часто под NumPy 1.x; при **NumPy ≥ 2** импорт `cv_bridge` может падать (`_ARRAY_API`). Обход: **`example_vision.py`** (топик или файл без `cv_bridge`), venv с **`numpy<2`**, или временно только **`example_chat.py`**.
 - **`rkllm_set_chat_template`:** вызов **перекрывает** авто-шаблон из `.rkllm`; для типичного **Qwen3-VL** после конвертации rknn-llm часто держат **`apply_chat_template:=false`** (как в upstream `multimodal_model_demo/deploy/src/main.cpp`). Если в логах RKLLM — предупреждение про отключение парсинга шаблона — это как раз оно; странные ответы часто из‑за несовпадения ручного шаблона с VL/Qwen3 (issues [#377](https://github.com/airockchip/rknn-llm/issues/377), [#429](https://github.com/airockchip/rknn-llm/issues/429)).
 - Неверный **`RUNPATH`** / старый **`LD_LIBRARY_PATH`**: см. [vendor/README.md](vendor/README.md); launch префиксует путь к `vendor/lib`.
-- **Версия runtime < toolkit** в `.rkllm` — обновите `librkllmrt.so`.
+- **Версия runtime < toolkit** в `.rkllm` — обновите `librkllmrt.so`; модели toolkit'а 1.x и рантайм 2.0.0 несовместимы в обе стороны (см. [vendor/README.md](vendor/README.md)).
 - **`img_start` / `img_end` / `img_content`** подбираются под семейство модели.
 - Один активный goal; второй будет **отклонён**.
 
