@@ -76,7 +76,8 @@ ros2 launch system_one_ros system_one.launch.py \
 
 ```bash
 ros2 service call /system_one/health std_srvs/srv/Trigger '{}'
-ros2 run system_one_ros example_ask '{"model":"kev-0.8b","state":"привет","questions":{"q":{"type":"noul"}}}'
+ros2 service call /system_one/ask llm_msgs_ros/srv/Ask \
+  "{request_json: '{\"model\":\"kev-0.8b\",\"state\":\"привет\",\"questions\":{\"q\":{\"type\":\"noul\"}}}'}"
 ```
 
 ## Пример: несколько вопросов за один вызов
@@ -104,16 +105,8 @@ cat >/tmp/systemone_request.json <<'JSON'
   }
 }
 JSON
-ros2 run system_one_ros example_ask --file /tmp/systemone_request.json
-```
-
-Другие формы вызова:
-
-```bash
-ros2 run system_one_ros example_ask '{"model":"kev-0.8b","state":"…","questions":{"q":{"type":"noul"}}}'
-cat /tmp/systemone_request.json | ros2 run system_one_ros example_ask
 ros2 service call /system_one/ask llm_msgs_ros/srv/Ask \
-  "{request_json: '{\"model\":\"kev-0.8b\",\"state\":\"…\",\"questions\":{\"q\":{\"type\":\"noul\"}}}'}"
+  "{request_json: \"$(cat /tmp/systemone_request.json)\"}"
 ```
 
 ## Ошибки

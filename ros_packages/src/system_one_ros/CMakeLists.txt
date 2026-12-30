@@ -20,12 +20,6 @@ install(PROGRAMS
   RENAME system_one_native
 )
 
-install(PROGRAMS
-  scripts/example_ask.py
-  DESTINATION lib/${PROJECT_NAME}
-  RENAME example_ask
-)
-
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
